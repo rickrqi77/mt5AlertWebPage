@@ -7,7 +7,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Gold Alert System"
 #property link      ""
-#property version   "1.18"
+#property version   "1.19"
 #property description "XAUUSD gold price alert EA. One request sends price and alert usage, and receives saved alerts. Telegram sent by the EA. Also executes one-shot close-all commands from the watch app (close only, never opens positions)."
 
 #include <Trade/Trade.mqh>
@@ -374,12 +374,15 @@ void NotifyTrigger(const int alertId, const double price, const double triggerPr
    string msg = FormatPrice(triggerPrice) + " _ " + FormatPrice(price);
    if(InpMt5Popup)
       Alert(msg);
-   // 把触发上报服务器（/api/alert-trigger），服务器据此把该行标记为
-   // triggered，手机/网页才会显示「已用」。此前这里漏调 SendTrigger，
-   // 触发只弹窗 + Telegram，服务器无从标记（2026-11-16 查实修复）。
+   // 先发 Telegram、再上报服务器（2026-11-24 ren 同意调序提速）：Telegram
+   // 是直达手机的通知，早一刻是一刻；上报（/api/alert-trigger）只管把该行
+   // 标记为 triggered、让手机/网页显示「已用」，晚几百毫秒无所谓。旧顺序
+   // 里 Telegram 排在上报后面，白白被 Cloudflare 一趟来回（数百 ms）堵住。
+   // SendTrigger 本身是 2026-11-16 补上的（此前漏调，触发只弹窗 +
+   // Telegram、服务器无从标记）。
+   SendTelegram(msg);
    if(HasCloudApi())
       SendTrigger(alertId, price, triggerPrice, direction);
-   SendTelegram(msg);
 }
 
 void SendTelegram(const string text)
