@@ -8,6 +8,10 @@ struct MainView: View {
     @State private var confirmSaveEmpty = false
     /// 点最终价弹出的明细页（公式各项可看可改）。
     @State private var showLiquidationDetail = false
+    /// 提醒行中间金额的显示模式：false = 盈亏（默认、原定版），true = 剩余资金
+    /// （价格到达该行时的净值，见 rowAmount）。「提醒价格」行右侧的切换按钮
+    /// 翻转，选择记住、下次打开沿用（ren 2026-11-27 要求）。
+    @AppStorage("showRemainingFunds") private var showRemainingFunds = false
     // 注：提醒列表的显示方式几经改定：固定行距（构建 17）→ 分页
     // （构建 22–25）→ 构建 26 起改回一页内滚动：全部行排在固定区域
     // 里、超出的上下滚动看，底部按钮固定不动（ren 2026-11-18 定）。
@@ -276,9 +280,24 @@ struct MainView: View {
                         .foregroundStyle(.primary)
                 }
                 Spacer()
-                // 右上角的「触发 n / 总数」计数不再显示（ren 2026-10-28 要求去掉）。
-                // 分页时代（构建 22–25）这里有上一页/下一页翻页按钮，改回
-                // 一页内滚动后一并去掉（ren 2026-11-18）。
+                // 右上角原「触发 n / 总数」计数已于 2026-10-28 按 ren 要求去掉，
+                // 分页时代的翻页按钮也随一页内滚动一并去掉（ren 2026-11-18）。
+                // 盈亏/剩余资金切换按钮（ren 2026-11-27）：与「提醒价格」同一行、
+                // 在右侧与下方每行的提醒按钮同列对齐（minWidth 74 与提醒按钮
+                // 同宽）。点一下把每行中间金额换成剩余资金，再点切回盈亏；
+                // 按钮文字写的是点后会切到的模式。
+                Button {
+                    showRemainingFunds.toggle()
+                } label: {
+                    Text(showRemainingFunds ? "盈亏" : "剩余资金")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .frame(minWidth: 74)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.12)))
+                        .foregroundStyle(.primary)
+                }
+                .buttonStyle(.plain)
             }
 
             if model.alerts.isEmpty {
@@ -302,8 +321,9 @@ struct MainView: View {
                             AlertRowView(
                                 index: pair.index,
                                 item: pair.item,
-                                pnl: pnl(for: pair.item),
+                                pnl: rowAmount(for: pair.item),
                                 pnlInteger: liquidation.mode == .jpy,
+                                amountIsRemaining: showRemainingFunds,
                                 showsTopDivider: pair.index == 0,
                                 onPriceChange: { model.updatePrice(at: pair.index, text: $0) },
                                 onToggleArm: { model.toggleArm(at: pair.index) }
@@ -348,6 +368,22 @@ struct MainView: View {
     /// 不是实时价格（ren 22:59 纠正）。平均价、合计手数、方向、汇率都来自最近一次
     /// 截图解析/最终价计算（LiquidationViewModel）。任一输入缺失（无持仓数据、
     /// 日元模式无汇率）返回 nil 显示 --；通知价一变，本函数随画面重算自动刷新。
+    /// 每行中间实际显示的金额：默认是盈亏（pnl(for:)）；切换到剩余资金模式
+    /// （ren 2026-11-27）时 = 结余 + 该行盈亏。盈亏是带符号的（盈为正、亏为
+    /// 负，与 MT5 显示同号），所以剩余资金就是价格到达该行通知价那一刻的
+    /// 净值（结余 + 浮动盈亏，与 MT5 的「净值」同口径）。ren 原话是「结余
+    /// 减去盈利亏损金额」——那是按亏损金额为正数的心算说法，落到带符号的
+    /// 盈亏上必须相加：字面相减会把亏损行算成越亏剩得越多。结余与均价、
+    /// 手数同源（最近一次截图解析或手工输入，currentInputs），缺结余数据
+    /// 返回 nil 显示 --。
+    private func rowAmount(for item: AlertItem) -> Double? {
+        guard let pnl = pnl(for: item) else { return nil }
+        guard showRemainingFunds else { return pnl }
+        let balance = liquidation.currentInputs.balance
+        guard balance > 0 else { return nil }
+        return balance + pnl
+    }
+
     private func pnl(for item: AlertItem) -> Double? {
         guard let alertPrice = item.priceValue, alertPrice > 0, liquidation.averageEntry > 0 else { return nil }
         var value = (alertPrice - liquidation.averageEntry) * liquidation.totalLots * 100
