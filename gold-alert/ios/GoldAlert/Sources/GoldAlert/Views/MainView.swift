@@ -324,6 +324,7 @@ struct MainView: View {
                                 pnl: rowAmount(for: pair.item),
                                 pnlInteger: liquidation.mode == .jpy,
                                 amountIsRemaining: showRemainingFunds,
+                                remainingBaseBalance: showRemainingFunds ? liquidation.currentInputs.balance : nil,
                                 showsTopDivider: pair.index == 0,
                                 onPriceChange: { model.updatePrice(at: pair.index, text: $0) },
                                 onToggleArm: { model.toggleArm(at: pair.index) }

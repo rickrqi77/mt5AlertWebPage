@@ -10,9 +10,13 @@ struct AlertRowView: View {
     /// MT5 本身也只显示整数日元）；美元模式仍显示两位小数。
     let pnlInteger: Bool
     /// 中间金额是否为「剩余资金」模式（MainView 按 结余 + 该行盈亏 算好传入，
-    /// ren 2026-11-27）：着色口径与盈亏不同——剩余资金不按正负分蓝/红，
-    /// 常态用主色，只在小于 0（价格到这一行时资金已为负）时标红。
+    /// ren 2026-11-27）：着色不看金额本身的正负，而是与当前实际结余比——
+    /// 算出的剩余资金比实际结余少用红色、多用蓝色、相等用主色
+    /// （ren 2026-11-27 追加定）。
     var amountIsRemaining: Bool = false
+    /// 剩余资金模式下的比较基准 = 当前实际结余（与剩余资金同源、同单位）；
+    /// 盈亏模式下为 nil、不用。
+    var remainingBaseBalance: Double? = nil
     /// 是否在行上方画顶部分割线：只有列表第一行需要（每行下方一条线、
     /// 第一行上方再补一条，ren 2026-10-28 定）。分页时代（构建 25）曾
     /// 按每页首行画，改回一页内滚动后回到全表第一行。
@@ -103,7 +107,11 @@ struct AlertRowView: View {
     private var pnlColor: Color {
         guard let pnl else { return .secondary }
         if amountIsRemaining {
-            return pnl < 0 ? Color(red: 0.9, green: 0.4, blue: 0.35) : .primary
+            // 与当前实际结余比：少 = 红、多 = 蓝、相等 = 主色（ren 2026-11-27）。
+            guard let base = remainingBaseBalance else { return .primary }
+            if pnl < base { return Color(red: 0.9, green: 0.4, blue: 0.35) }
+            if pnl > base { return Color(uiColor: .systemBlue) }
+            return .primary
         }
         if pnl > 0 {
             // 正数用蓝色（系统蓝）：原深色绿/浅色蓝，ren 2026-10-28 改定统一蓝色系。
