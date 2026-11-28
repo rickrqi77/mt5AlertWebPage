@@ -6,17 +6,21 @@ struct AlertRowView: View {
     /// 这一行「到达通知价时的盈亏」（按当前模式公式算好后传入）；
     /// 算不出时为 nil，显示 --。
     let pnl: Double?
-    /// 日元模式下盈亏只显示整数、不带小数（ren 2026-10-30：日元收益金额大、
-    /// MT5 本身也只显示整数日元）；美元模式仍显示两位小数。
+    /// 这一行「到达通知价时的剩余资金」= 当前结余 + 该行盈亏（价格到该行
+    /// 那一刻的净值，MainView 算好传入）；算不出时为 nil，显示 --。
+    /// 2026-11-29 ren 改定：盈亏与剩余资金同时显示（盈亏在上、剩余资金
+    /// 在下），取代构建 66/67 的切换按钮——两个数都常驻，不再二选一。
+    let remaining: Double?
+    /// 当前实际结余：剩余资金的着色基准（比它少 = 红、多 = 蓝、相等 = 主色，
+    /// ren 2026-11-27 定，改双显后沿用）。
+    let balance: Double
+    /// 本行高度：MainView 按面板可见高度 ÷ 8 算好传入，保证面板里正好
+    /// 显示 8 行（ren 2026-11-29 定）。
+    let rowHeight: CGFloat
+    /// 日元模式下金额只显示整数、不带小数（ren 2026-10-30：日元金额大、
+    /// MT5 本身也只显示整数日元）；美元模式仍显示两位小数。盈亏与
+    /// 剩余资金同口径。
     let pnlInteger: Bool
-    /// 中间金额是否为「剩余资金」模式（MainView 按 结余 + 该行盈亏 算好传入，
-    /// ren 2026-11-27）：着色不看金额本身的正负，而是与当前实际结余比——
-    /// 算出的剩余资金比实际结余少用红色、多用蓝色、相等用主色
-    /// （ren 2026-11-27 追加定）。
-    var amountIsRemaining: Bool = false
-    /// 剩余资金模式下的比较基准 = 当前实际结余（与剩余资金同源、同单位）；
-    /// 盈亏模式下为 nil、不用。
-    var remainingBaseBalance: Double? = nil
     /// 是否在行上方画顶部分割线：只有列表第一行需要（每行下方一条线、
     /// 第一行上方再补一条，ren 2026-10-28 定）。分页时代（构建 25）曾
     /// 按每页首行画，改回一页内滚动后回到全表第一行。
@@ -54,16 +58,21 @@ struct AlertRowView: View {
             .frame(minWidth: 108, maxWidth: 108, minHeight: 36, alignment: .leading)
             .contentShape(Rectangle())
 
-            // 盈亏数字：价格与触发按钮之间，显示两位小数，无背景框。
-            // 宽度给足以原字体大小完整显示大数字（如 -12345.67），不许缩小字体。
-            // 通知价一变（编辑改价写回模型），本行盈亏随画面重算同步跟着变
-            //（值由 MainView 按模式公式算好传入）。
-            Text(pnlText)
-                .font(.body.monospacedDigit().weight(.semibold))
-                .foregroundStyle(pnlColor)
-                .lineLimit(1)
-                .padding(.vertical, 7)
-                .frame(minWidth: 100, maxWidth: 100, minHeight: 36, alignment: .leading)
+            // 中间一列上下两数（ren 2026-11-29 改定）：上 = 盈亏、下 = 剩余
+            // 资金，同列左对齐、行距 3。宽度给足以原字体大小完整显示大数字
+            //（如 -12345.67），不许缩小字体。通知价一变（编辑改价写回模型），
+            // 两数随画面重算同步跟着变（值由 MainView 算好传入）。
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pnlText)
+                    .font(.body.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(pnlColor)
+                    .lineLimit(1)
+                Text(remainingText)
+                    .font(.body.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(remainingColor)
+                    .lineLimit(1)
+            }
+            .frame(minWidth: 100, maxWidth: 100, alignment: .leading)
 
             Spacer(minLength: 0)
 
@@ -76,10 +85,10 @@ struct AlertRowView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(armColor))
                 .foregroundStyle(armForeground)
         }
-        // 每行统一的上下内边距：内容（尤其触发按钮）不再撑满整行高度，
-        // 与上下分割线之间留出一致的空隙，每行间距看起来就一样了
-        //（ren 2026-10-28）。行高固定约 51，MainView 侧固定行距排布。
-        .padding(.vertical, 6)
+        // 行高由 MainView 按面板高度算好传入（面板正好 8 行，ren
+        // 2026-11-29）：HStack 默认垂直居中，价格、序号、按钮、两数列
+        // 都自动上下居中，不再靠内边距凑高度（旧版自然高约 51 已作废）。
+        .frame(height: rowHeight)
         // 行底色与画面背景同色（appBackground：深色黑，浅色略压亮度的浅灰）。
         .background(Color.appBackground)
         // 行间分割线（ren 2026-10-28 要求）：每一行下方画一条线，列表
@@ -104,21 +113,28 @@ struct AlertRowView: View {
         return pnlInteger ? String(format: "%.0f", pnl) : String(format: "%.2f", pnl)
     }
 
+    private var remainingText: String {
+        guard let remaining else { return "--" }
+        return pnlInteger ? String(format: "%.0f", remaining) : String(format: "%.2f", remaining)
+    }
+
     private var pnlColor: Color {
         guard let pnl else { return .secondary }
-        if amountIsRemaining {
-            // 与当前实际结余比：少 = 红、多 = 蓝、相等 = 主色（ren 2026-11-27）。
-            guard let base = remainingBaseBalance else { return .primary }
-            if pnl < base { return Color(red: 0.9, green: 0.4, blue: 0.35) }
-            if pnl > base { return Color(uiColor: .systemBlue) }
-            return .primary
-        }
         if pnl > 0 {
             // 正数用蓝色（系统蓝）：原深色绿/浅色蓝，ren 2026-10-28 改定统一蓝色系。
             return Color(uiColor: .systemBlue)
         }
         if pnl < 0 { return Color(red: 0.9, green: 0.4, blue: 0.35) }
         return Color.primary.opacity(0.55)
+    }
+
+    /// 剩余资金着色：与当前实际结余比——少用红色、多用蓝色、相等用主色
+    /// （ren 2026-11-27 定，双显后沿用）。
+    private var remainingColor: Color {
+        guard let remaining else { return .secondary }
+        if remaining < balance { return Color(red: 0.9, green: 0.4, blue: 0.35) }
+        if remaining > balance { return Color(uiColor: .systemBlue) }
+        return .primary
     }
 
     private var armTitle: String {
