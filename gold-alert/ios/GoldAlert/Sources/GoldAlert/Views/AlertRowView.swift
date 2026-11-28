@@ -59,10 +59,11 @@ struct AlertRowView: View {
             .contentShape(Rectangle())
 
             // 中间一列上下两数（ren 2026-11-29 改定）：上 = 盈亏、下 = 剩余
-            // 资金，同列左对齐、行距 3。宽度给足以原字体大小完整显示大数字
+            // 资金，同列右对齐、行距 3（等宽数字右对齐后小数点上下对齐，
+            // ren 2026-11-29 追加定）。宽度给足以原字体大小完整显示大数字
             //（如 -12345.67），不许缩小字体。通知价一变（编辑改价写回模型），
             // 两数随画面重算同步跟着变（值由 MainView 算好传入）。
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .trailing, spacing: 3) {
                 Text(pnlText)
                     .font(.body.monospacedDigit().weight(.semibold))
                     .foregroundStyle(pnlColor)
@@ -72,7 +73,7 @@ struct AlertRowView: View {
                     .foregroundStyle(remainingColor)
                     .lineLimit(1)
             }
-            .frame(minWidth: 100, maxWidth: 100, alignment: .leading)
+            .frame(minWidth: 100, maxWidth: 100, alignment: .trailing)
 
             Spacer(minLength: 0)
 
