@@ -44,9 +44,8 @@ struct AuthView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(Color.appGold)
+                        .glassButton(tint: Color.appGold, fallback: Color.appGold, cornerRadius: 12)
                         .foregroundStyle(.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 .disabled(model.busy)
 

@@ -233,9 +233,8 @@ struct MainView: View {
                 Text(String(Int(model.step)))
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color.primary.opacity(0.1))
+                    .glassButton(tint: nil, fallback: Color.primary.opacity(0.1))
                     .foregroundStyle(.primary)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
 
@@ -249,9 +248,8 @@ struct MainView: View {
                 Text("保存")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color.appButton)
+                    .glassButton(tint: Color.appButton, fallback: Color.appButton)
                     .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .disabled(model.busy)
 
@@ -264,9 +262,8 @@ struct MainView: View {
                 Text("取消")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color.appButton)
+                    .glassButton(tint: Color.appButton, fallback: Color.appButton)
                     .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .disabled(model.busy || model.alerts.isEmpty)
 
@@ -279,9 +276,8 @@ struct MainView: View {
                 Text("设定")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color.appButton)
+                    .glassButton(tint: Color.appButton, fallback: Color.appButton)
                     .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .disabled(model.busy)
         }

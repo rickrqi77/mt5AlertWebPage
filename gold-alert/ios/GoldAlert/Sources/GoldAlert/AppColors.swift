@@ -28,3 +28,23 @@ extension Color {
     /// 原为深色绿/浅色蓝，ren 2026-10-28 改定：统一用蓝色系（系统蓝）。
     static let appButton = Color(uiColor: .systemBlue)
 }
+
+extension View {
+    /// 按钮玻璃面（iOS 27 的 Liquid Glass 效果，ren 2026-11-29 要求全 app
+    /// 按钮适配，其它 app 同晚同做法）：iOS 26+ 用系统玻璃材质（带折射、
+    /// 高光与按压发光，tint 非空时染色），低于 iOS 26 回退到原来的扁平
+    /// 填充 fallback。不用系统 .glass 按钮样式——它自带内边距和胶囊形，
+    /// 会把定死的布局撑变形；这里只换材质，尺寸一律不动。
+    @ViewBuilder
+    func glassButton(tint: Color?, fallback: Color, cornerRadius: CGFloat = 8) -> some View {
+        if #available(iOS 26, *) {
+            self.glassEffect(
+                tint.map { Glass.regular.tint($0).interactive() } ?? .regular.interactive(),
+                in: RoundedRectangle(cornerRadius: cornerRadius)
+            )
+        } else {
+            self.background(RoundedRectangle(cornerRadius: cornerRadius).fill(fallback))
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        }
+    }
+}

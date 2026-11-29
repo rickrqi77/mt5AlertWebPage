@@ -83,7 +83,7 @@ struct AlertRowView: View {
                 .padding(.horizontal, 15)
                 .padding(.vertical, 5)
                 .frame(minWidth: 74)
-                .background(RoundedRectangle(cornerRadius: 8).fill(armColor))
+                .glassButton(tint: armTint, fallback: armColor)
                 .foregroundStyle(armForeground)
         }
         // 行高由 MainView 按面板高度算好传入（面板正好 8 行，ren
@@ -151,6 +151,12 @@ struct AlertRowView: View {
             return Color.appButton
         }
         return Color.primary.opacity(0.12)
+    }
+
+    /// 玻璃染色：开着的「提醒」用系统蓝染色玻璃，关闭/已用用素玻璃
+    /// （低版本回退填充仍用 armColor，见 glassButton）。
+    private var armTint: Color? {
+        item.enabled ? Color.appButton : nil
     }
 
     /// 按钮文字色：绿色「提醒」底上用白字；灰底（关闭/已用）随外观用主色/次色，
