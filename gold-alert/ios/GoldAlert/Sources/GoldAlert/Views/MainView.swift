@@ -20,7 +20,7 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 6) {
             header
             priceHero
-            // 提醒区域在上、按钮区（间隔/保存/全设定）在最底部——两者对调（ren 23:10）。
+            // 提醒区域在上、按钮区（间隔设定/保存/取消/设定）在最底部——两者对调（ren 23:10）。
             alertsPanel
             toolbarRow
         }
@@ -216,7 +216,9 @@ struct MainView: View {
         .padding(.vertical, 2)
     }
 
-    /// 间隔下拉 + 保存 + 全设定：一行三等分、全部等宽（间隔改动即立刻重新设定）。
+    /// 间隔设定（下拉选间隔）+ 保存 + 取消（全取消）+ 设定（全设定）：
+    /// 一行四等分、全部等宽（ren 2026-11-29 改定，取代原三等分）。
+    /// 间隔改动即立刻重新设定；取消与设定都是点后立即保存生效。
     private var toolbarRow: some View {
         HStack(spacing: 6) {
             Menu {
@@ -226,7 +228,7 @@ struct MainView: View {
                     }
                 }
             } label: {
-                Text(String(Int(model.step)))
+                Text("间隔设定")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
                     .background(Color.primary.opacity(0.1))
@@ -251,12 +253,28 @@ struct MainView: View {
             }
             .disabled(model.busy)
 
-            // 「全设定」按钮（ren 2026-10-28 定）：先按现价与间隔重新计算
-            // 全部通知，再除第 8 项外全部打开，并立即保存到服务器。
+            // 「取消」＝全取消（ren 2026-11-29）：把全部提醒关掉（已触发
+            // 标记一并清零）并立即保存生效。构建 70 曾放在标题行右侧，
+            // 构建 71 按 ren 要求移到底部按钮行。
+            Button {
+                Task { await model.disableAllAlerts() }
+            } label: {
+                Text("取消")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .background(Color.appButton)
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .disabled(model.busy || model.alerts.isEmpty)
+
+            // 「设定」＝全设定（ren 2026-10-28 定、2026-11-29 改短名）：
+            // 先按现价与间隔重新计算全部通知，再除第 8 项外全部打开，
+            // 并立即保存到服务器。
             Button {
                 Task { await model.enableAllAlerts() }
             } label: {
-                Text("全设定")
+                Text("设定")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
                     .background(Color.appButton)
@@ -278,23 +296,10 @@ struct MainView: View {
                         .foregroundStyle(.primary)
                 }
                 Spacer()
-                // 「全取消」：放在标题行最右侧，与下方每行的提醒按钮同列
-                // 对齐（同为 minWidth 74、右边缘齐平）；点一下把全部提醒
-                // 关掉并立即保存生效（ren 2026-11-29）。此前标题行右侧
-                // 留空：计数已于 2026-10-28 去掉，构建 66/67 的盈亏/剩余
-                // 资金切换按钮已于 2026-11-29 删除（两数改为每行同显）。
-                Button {
-                    Task { await model.disableAllAlerts() }
-                } label: {
-                    Text("全取消")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 15)
-                        .padding(.vertical, 5)
-                        .frame(minWidth: 74)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.appButton))
-                        .foregroundStyle(.white)
-                }
-                .disabled(model.busy || model.alerts.isEmpty)
+                // 标题行右侧留空：计数已于 2026-10-28 去掉，构建 66/67 的
+                // 盈亏/剩余资金切换按钮已于 2026-11-29 删除（两数改为每行
+                // 同显）；构建 70 一度放在这里的「全取消」按钮已按 ren
+                // 要求移到底部按钮行（构建 71 改为「取消」）。
             }
 
             if model.alerts.isEmpty {
