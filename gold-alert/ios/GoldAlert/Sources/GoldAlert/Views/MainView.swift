@@ -10,10 +10,10 @@ struct MainView: View {
     @State private var showLiquidationDetail = false
     /// 提醒行中间一列同时显示盈亏（上）与剩余资金（下）（ren 2026-11-29
     /// 改定，取代构建 66/67 的切换按钮与 showRemainingFunds 记忆）。
-    // 注：提醒列表的显示方式几经改定：固定行距（构建 17）→ 分页
-    // （构建 22–25）→ 构建 26 起改回一页内滚动：全部行排在固定区域
-    // 里、超出的上下滚动看，底部按钮固定不动（ren 2026-11-18 定）。
-    // 整行左右滑调价已于构建 24 删除，行上无拖动手势，滚动无争抢。
+    /// 提醒列表当前页（每页 8 行）：单指上滑翻下一页、下滑翻上一页，
+    /// 立即切换、没有任何滚动效果（ren 2026-11-29 改定，取代构建 26 起
+    /// 的一页内滚动；更早的构建 22–25 分页是按钮翻页，这次是手势翻页）。
+    @State private var alertPage = 0
 
     var body: some View {
         // 无滚动：整屏紧凑排版一屏装下，提醒行分两页显示（见 alertsPanel）。
@@ -278,10 +278,23 @@ struct MainView: View {
                         .foregroundStyle(.primary)
                 }
                 Spacer()
-                // 右上角原「触发 n / 总数」计数已于 2026-10-28 按 ren 要求去掉，
-                // 分页时代的翻页按钮也随一页内滚动一并去掉（ren 2026-11-18）。
-                // 构建 66/67 的盈亏/剩余资金切换按钮已于 2026-11-29 按 ren
-                // 要求删除：两数改为每行同时显示，标题行右侧留空。
+                // 「全取消」：放在标题行最右侧，与下方每行的提醒按钮同列
+                // 对齐（同为 minWidth 74、右边缘齐平）；点一下把全部提醒
+                // 关掉并立即保存生效（ren 2026-11-29）。此前标题行右侧
+                // 留空：计数已于 2026-10-28 去掉，构建 66/67 的盈亏/剩余
+                // 资金切换按钮已于 2026-11-29 删除（两数改为每行同显）。
+                Button {
+                    Task { await model.disableAllAlerts() }
+                } label: {
+                    Text("全取消")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 15)
+                        .padding(.vertical, 5)
+                        .frame(minWidth: 74)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.appButton))
+                        .foregroundStyle(.white)
+                }
+                .disabled(model.busy || model.alerts.isEmpty)
             }
 
             if model.alerts.isEmpty {
@@ -291,42 +304,54 @@ struct MainView: View {
                     .padding(.vertical, 16)
                     .frame(maxWidth: .infinity)
             } else {
-                // 一页内滚动（ren 2026-11-18 改定，取代构建 22–25 的分页）：
-                // 全部行一列排在面板的固定区域内，超出的行上下滚动看；
-                // 底部按钮在面板之外、固定显示不变。构建 17–21 时滚动
-                // 时灵时不灵，那时行上还挂着左右滑调价手势争抢；构建 24
-                // 已把行手势删净，这次滚动不再有手势可争。滚动条隐藏
-                // （2026-10-27 定版）。行高在滚动内容里按自然高度排，
-                // 不存在分页时余量分摊把行拉高的问题（构建 25 的 Spacer
-                // 随分页一并去掉：滚动区自己占满面板高度）。
-                // 面板里正好显示 8 行（ren 2026-11-29）：量出滚动区实际
-                // 高度，按（高度 − 7 个行间隔）÷ 8 反推每行高度传给行视图；
-                // 高度钳在 57...76 之间——键盘弹起等场景量到的高度过小时
-                // 行高停在下限、列表照常滚动，不把两行数字挤扁。
+                // 分页显示（ren 2026-11-29 改定，取代构建 26 起的一页内
+                // 滚动）：每页正好 8 行，单指上滑翻下一页、下滑翻上一页，
+                // 立即整页切换、没有任何滚动或动画效果。行高仍按面板高度
+                // 反推（（高度 − 7 个行间隔）÷ 8、钳 57...76），与每页 8 行
+                // 的排法一致；不足 8 行的页（如 15 行时的第二页 7 行）行高
+                // 不变、顶部对齐，下方留空。页码用钳制后的有效值显示，
+                // 列表变短时不会停在不存在的页上。
                 GeometryReader { geo in
                     let rowH = min(max((geo.size.height - Self.rowSpacing * 7) / 8, 57), 76)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Self.rowSpacing) {
-                            ForEach(allAlerts, id: \.item.rowKey) { pair in
-                                AlertRowView(
-                                    index: pair.index,
-                                    item: pair.item,
-                                    pnl: pnl(for: pair.item),
-                                    remaining: remaining(for: pair.item),
-                                    balance: liquidation.currentInputs.balance,
-                                    rowHeight: rowH,
-                                    pnlInteger: liquidation.mode == .jpy,
-                                    showsTopDivider: pair.index == 0,
-                                    onPriceChange: { model.updatePrice(at: pair.index, text: $0) },
-                                    onToggleArm: { model.toggleArm(at: pair.index) }
-                                )
-                                // 行身份只能用 rowKey，绝不能用 .id(index) 按位置认行：
-                                // 按位置认行时视图被复用到新设定同行号上，是新旧混合的来源。
-                                .id(pair.item.rowKey)
-                            }
+                    let pageCount = max(1, (allAlerts.count + Self.pageSize - 1) / Self.pageSize)
+                    let page = min(alertPage, pageCount - 1)
+                    let pageStart = page * Self.pageSize
+                    let pageAlerts = Array(allAlerts[pageStart..<min(pageStart + Self.pageSize, allAlerts.count)])
+                    VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                        ForEach(pageAlerts, id: \.item.rowKey) { pair in
+                            AlertRowView(
+                                index: pair.index,
+                                item: pair.item,
+                                pnl: pnl(for: pair.item),
+                                remaining: remaining(for: pair.item),
+                                balance: liquidation.currentInputs.balance,
+                                rowHeight: rowH,
+                                pnlInteger: liquidation.mode == .jpy,
+                                showsTopDivider: pair.index == pageStart,
+                                onPriceChange: { model.updatePrice(at: pair.index, text: $0) },
+                                onToggleArm: { model.toggleArm(at: pair.index) }
+                            )
+                            // 行身份只能用 rowKey，绝不能用 .id(index) 按位置认行：
+                            // 按位置认行时视图被复用到新设定同行号上，是新旧混合的来源。
+                            .id(pair.item.rowKey)
                         }
                     }
-                    .scrollIndicators(.hidden)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                    // 翻页绝不带动画：整页内容立即替换。
+                    .animation(nil, value: page)
+                    // 单指上下滑翻页：与行内按钮共存（simultaneous），
+                    // 点按不受影响；滑过阈值才翻，到头尾页不再翻。
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 30)
+                            .onEnded { value in
+                                if value.translation.height < -40, page < pageCount - 1 {
+                                    alertPage = page + 1
+                                } else if value.translation.height > 40, page > 0 {
+                                    alertPage = page - 1
+                                }
+                            }
+                    )
                 }
             }
         }
@@ -341,6 +366,9 @@ struct MainView: View {
     /// 行间隔 4（ren 2026-11-29 随双显改定收紧，原构建 17 的 8 已作废）：
     /// 行高不再固定，由 alertsPanel 按面板高度反推、保证正好显示 8 行。
     private static let rowSpacing: CGFloat = 4
+
+    /// 每页行数 8：与行高反推的口径一致，一页正好铺满面板（ren 2026-11-29）。
+    private static let pageSize = 8
 
     /// 全部行（带全表下标，行内序号与操作都按全表位置）。
     private var allAlerts: [(index: Int, item: AlertItem)] {

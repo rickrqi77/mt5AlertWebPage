@@ -504,6 +504,19 @@ final class AppViewModel: ObservableObject {
         await saveAlerts()
     }
 
+    /// 「全取消」：把全部提醒关掉（价格保留、已触发标记一并清零），
+    /// 立即保存到服务器生效（ren 2026-11-29）。
+    func disableAllAlerts() async {
+        guard !alerts.isEmpty else { return }
+        for index in alerts.indices {
+            alerts[index].enabled = false
+            alerts[index].triggered = false
+        }
+        alertsDirty = true
+        persistState()
+        await saveAlerts()
+    }
+
     func togglePause() async {
         busy = true
         defer { busy = false }
