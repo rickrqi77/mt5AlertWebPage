@@ -228,7 +228,9 @@ struct MainView: View {
                     }
                 }
             } label: {
-                Text("间隔设定")
+                // 按钮文字只显示当前间隔数字（ren 2026-11-29 定：构建 71
+                // 一度改成「间隔设定」四字，随即改回显示数字）。
+                Text(String(Int(model.step)))
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
                     .background(Color.primary.opacity(0.1))
