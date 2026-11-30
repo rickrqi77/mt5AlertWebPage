@@ -13,7 +13,6 @@ struct MainView: View {
     /// 提醒列表当前页（每页 8 行）：单指上滑翻下一页、下滑翻上一页，
     /// 立即切换、没有任何滚动效果（ren 2026-11-29 改定，取代构建 26 起
     /// 的一页内滚动；更早的构建 22–25 分页是按钮翻页，这次是手势翻页）。
-    @State private var alertPage = 0
 
     var body: some View {
         // 无滚动：整屏紧凑排版一屏装下，提醒行分两页显示（见 alertsPanel）。
@@ -307,54 +306,35 @@ struct MainView: View {
                     .padding(.vertical, 16)
                     .frame(maxWidth: .infinity)
             } else {
-                // 分页显示（ren 2026-11-29 改定，取代构建 26 起的一页内
-                // 滚动）：每页正好 8 行，单指上滑翻下一页、下滑翻上一页，
-                // 立即整页切换、没有任何滚动或动画效果。行高仍按面板高度
-                // 反推（（高度 − 7 个行间隔）÷ 8、钳 57...76），与每页 8 行
-                // 的排法一致；不足 8 行的页（如 15 行时的第二页 7 行）行高
-                // 不变、顶部对齐，下方留空。页码用钳制后的有效值显示，
-                // 列表变短时不会停在不存在的页上。
+                // 连续滚动显示（ren 2026-11-30 改定，取代构建 70 的手势
+                // 分页——他实测分页不方便，要求回到一页内滚动）：全部行
+                // 放进一个 ScrollView 一滑到底。行高保留构建 69 的反推
+                // 口径（（面板高度 − 7 个行间隔）÷ 8、钳 57...76），每屏
+                // 仍约 8 行、其余滚动看；行间隔 4、滚动条隐藏（原定版）。
                 GeometryReader { geo in
                     let rowH = min(max((geo.size.height - Self.rowSpacing * 7) / 8, 57), 76)
-                    let pageCount = max(1, (allAlerts.count + Self.pageSize - 1) / Self.pageSize)
-                    let page = min(alertPage, pageCount - 1)
-                    let pageStart = page * Self.pageSize
-                    let pageAlerts = Array(allAlerts[pageStart..<min(pageStart + Self.pageSize, allAlerts.count)])
-                    VStack(alignment: .leading, spacing: Self.rowSpacing) {
-                        ForEach(pageAlerts, id: \.item.rowKey) { pair in
-                            AlertRowView(
-                                index: pair.index,
-                                item: pair.item,
-                                pnl: pnl(for: pair.item),
-                                remaining: remaining(for: pair.item),
-                                balance: liquidation.currentInputs.balance,
-                                rowHeight: rowH,
-                                pnlInteger: liquidation.mode == .jpy,
-                                showsTopDivider: pair.index == pageStart,
-                                onPriceChange: { model.updatePrice(at: pair.index, text: $0) },
-                                onToggleArm: { model.toggleArm(at: pair.index) }
-                            )
-                            // 行身份只能用 rowKey，绝不能用 .id(index) 按位置认行：
-                            // 按位置认行时视图被复用到新设定同行号上，是新旧混合的来源。
-                            .id(pair.item.rowKey)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .contentShape(Rectangle())
-                    // 翻页绝不带动画：整页内容立即替换。
-                    .animation(nil, value: page)
-                    // 单指上下滑翻页：与行内按钮共存（simultaneous），
-                    // 点按不受影响；滑过阈值才翻，到头尾页不再翻。
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 30)
-                            .onEnded { value in
-                                if value.translation.height < -40, page < pageCount - 1 {
-                                    alertPage = page + 1
-                                } else if value.translation.height > 40, page > 0 {
-                                    alertPage = page - 1
-                                }
+                    ScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                            ForEach(allAlerts, id: \.item.rowKey) { pair in
+                                AlertRowView(
+                                    index: pair.index,
+                                    item: pair.item,
+                                    pnl: pnl(for: pair.item),
+                                    remaining: remaining(for: pair.item),
+                                    balance: liquidation.currentInputs.balance,
+                                    rowHeight: rowH,
+                                    pnlInteger: liquidation.mode == .jpy,
+                                    showsTopDivider: pair.index == 0,
+                                    onPriceChange: { model.updatePrice(at: pair.index, text: $0) },
+                                    onToggleArm: { model.toggleArm(at: pair.index) }
+                                )
+                                // 行身份只能用 rowKey，绝不能用 .id(index) 按位置认行：
+                                // 按位置认行时视图被复用到新设定同行号上，是新旧混合的来源。
+                                .id(pair.item.rowKey)
                             }
-                    )
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
         }
@@ -371,7 +351,6 @@ struct MainView: View {
     private static let rowSpacing: CGFloat = 4
 
     /// 每页行数 8：与行高反推的口径一致，一页正好铺满面板（ren 2026-11-29）。
-    private static let pageSize = 8
 
     /// 全部行（带全表下标，行内序号与操作都按全表位置）。
     private var allAlerts: [(index: Int, item: AlertItem)] {
