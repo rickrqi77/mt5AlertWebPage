@@ -87,6 +87,11 @@ final class YahooBrowserModel: ObservableObject {
         bookmarks.append(BrowserBookmark(title: title, url: url.absoluteString))
     }
 
+    /// 切走雅虎模式时收起地址栏键盘（键盘是窗口级的，不收会盖到主画面上）。
+    func endEditing() {
+        webView.window?.endEditing(true)
+    }
+
     private func saveBookmarks() {
         if let data = try? JSONEncoder().encode(bookmarks) {
             UserDefaults.standard.set(data, forKey: Self.bookmarksKey)
@@ -101,4 +106,65 @@ struct YahooWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { webView }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+/// 地址栏输入框（UIKit 版）：SwiftUI 的 TextField 没法在点入时自动
+/// 全选，这里用 UITextField 实现——点进去先换成完整网址并全选，
+/// 直接打字就替换，不用先删（ren 2026-12-01 定，仿 Safari 地址栏）。
+struct SelectAllTextField: UIViewRepresentable {
+    @Binding var text: String
+    /// 开始编辑时要显示的完整文字（完整网址）。
+    var focusText: () -> String
+    var onSubmit: () -> Void
+    var onEditingChanged: (Bool) -> Void
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.delegate = context.coordinator
+        field.keyboardType = .URL
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.returnKeyType = .go
+        field.textAlignment = .center
+        field.font = .systemFont(ofSize: 15)
+        field.textColor = .white
+        field.text = text
+        return field
+    }
+
+    func updateUIView(_ uiView: UITextField, context: Context) {
+        // 编辑中不回写，避免打断输入与全选状态。
+        if !uiView.isFirstResponder, uiView.text != text {
+            uiView.text = text
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        private let parent: SelectAllTextField
+        init(_ parent: SelectAllTextField) { self.parent = parent }
+
+        func textFieldDidBeginEditing(_ textField: UITextField) {
+            textField.text = parent.focusText()
+            parent.text = textField.text ?? ""
+            parent.onEditingChanged(true)
+            // 全选要等一拍：等字段完成布局后再选（UIKit 的老规矩）。
+            DispatchQueue.main.async { textField.selectAll(nil) }
+        }
+
+        func textFieldDidEndEditing(_ textField: UITextField) {
+            parent.onEditingChanged(false)
+        }
+
+        func textFieldDidChangeSelection(_ textField: UITextField) {
+            parent.text = textField.text ?? ""
+        }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            parent.onSubmit()
+            textField.resignFirstResponder()
+            return true
+        }
+    }
 }

@@ -54,7 +54,8 @@ struct MainView: View {
     @State private var showBookmarks = false
     /// 地址栏正在显示/编辑的文字（不编辑时显示当前网址的域名）。
     @State private var addressText = ""
-    @FocusState private var addressFocused: Bool
+    /// 地址栏是否正在编辑（编辑时不把域名回填进输入框）。
+    @State private var addressEditing = false
 
     var body: some View {
         // 三态画面：主画面（普通/防窥共用）在下，雅虎隐私画面常驻在上、
@@ -67,6 +68,9 @@ struct MainView: View {
         .contentShape(Rectangle())
         .simultaneousGesture(modeSwipeGesture)
         .sheet(isPresented: $showBookmarks) { bookmarksSheet }
+        .onChange(of: screenMode) { _, mode in
+            if mode != .yahoo { browser.endEditing() }
+        }
     }
 
     /// 主画面（普通/防窥共用）：无滚动、整屏紧凑排版一屏装下。
@@ -146,7 +150,7 @@ struct MainView: View {
     /// 销毁，切走切回不重新加载；非雅虎模式时整层隐形且不接触摸。
     /// 切回模式靠最外层横滑；价格胶囊双击是保底出口（回上一态）。
     private var yahooLayer: some View {
-        VStack(spacing: 0) {
+        ZStack(alignment: .bottom) {
             ZStack(alignment: .topLeading) {
                 YahooWebView(webView: browser.webView)
                 Text(pillPriceText)
@@ -165,57 +169,80 @@ struct MainView: View {
         .allowsHitTesting(screenMode == .yahoo)
     }
 
-    /// 底部浏览器操作条（深色，仿 Safari 底栏）：返回/前进（不可用时
-    /// 自动变灰禁用）、地址栏（点开显示完整网址可改，输域名自动补
-    /// https://、输关键词走雅虎搜索）、收藏星（当前页已收藏时实心）、
-    /// 收藏列表按钮。
+    /// 底部浏览器操作区（ren 2026-12-01 定，仿 Safari 两排式悬浮卡片）：
+    /// 上排地址栏独占一行（胶囊形，点入显示完整网址并自动全选、直接
+    /// 打字替换；输域名自动补 https://、输关键词走雅虎搜索）；下排
+    /// 五个按钮等距排开：返回/前进（不可用时变灰禁用）/收藏星（当前
+    /// 页已收藏时实心）/收藏列表/回雅虎首页。整块悬浮在网页底部。
     private var browserBar: some View {
-        HStack(spacing: 14) {
-            Button { browser.webView.goBack() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                SelectAllTextField(
+                    text: $addressText,
+                    focusText: { browser.currentURL },
+                    onSubmit: { browser.openAddress(addressText) },
+                    onEditingChanged: { editing in
+                        addressEditing = editing
+                        if !editing { addressText = browser.displayHost }
+                    }
+                )
+                .frame(height: 42)
+                // 右侧留一个与左侧图标等宽的空位，让文字视觉居中。
+                Color.clear.frame(width: 13, height: 1)
             }
-            .disabled(!browser.canGoBack)
-            Button { browser.webView.goForward() } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 17, weight: .semibold))
-            }
-            .disabled(!browser.canGoForward)
-            TextField("", text: $addressText)
-                .focused($addressFocused)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled(true)
-                .submitLabel(.go)
-                .multilineTextAlignment(.center)
-                .font(.system(size: 13))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
-                .onSubmit {
-                    browser.openAddress(addressText)
-                    addressFocused = false
+            .padding(.horizontal, 14)
+            .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
+
+            HStack {
+                browserBarButton("chevron.left", size: 21, dimmed: !browser.canGoBack) {
+                    browser.webView.goBack()
                 }
-            Button { toggleBookmark() } label: {
-                Image(systemName: browser.bookmarks.contains { $0.url == browser.currentURL } ? "star.fill" : "star")
-                    .font(.system(size: 16))
+                .disabled(!browser.canGoBack)
+                Spacer()
+                browserBarButton("chevron.right", size: 21, dimmed: !browser.canGoForward) {
+                    browser.webView.goForward()
+                }
+                .disabled(!browser.canGoForward)
+                Spacer()
+                browserBarButton(browser.bookmarks.contains { $0.url == browser.currentURL } ? "star.fill" : "star", size: 20) {
+                    toggleBookmark()
+                }
+                Spacer()
+                browserBarButton("book", size: 20) {
+                    showBookmarks = true
+                }
+                Spacer()
+                browserBarButton("house", size: 20) {
+                    browser.openAddress("https://www.yahoo.co.jp/")
+                }
             }
-            Button { showBookmarks = true } label: {
-                Image(systemName: "book")
-                    .font(.system(size: 16))
-            }
+            .padding(.horizontal, 8)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Color.black.opacity(0.88))
+        .padding(.top, 12)
+        .padding(.bottom, 14)
+        .background(Color(white: 0.16).opacity(0.96), in: RoundedRectangle(cornerRadius: 26))
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
         .onAppear { addressText = browser.displayHost }
         .onChange(of: browser.currentURL) { _, _ in
-            if !addressFocused { addressText = browser.displayHost }
+            if !addressEditing { addressText = browser.displayHost }
         }
-        .onChange(of: addressFocused) { _, focused in
-            addressText = focused ? browser.currentURL : browser.displayHost
+    }
+
+    /// 操作区下排的图标按钮（统一样式；dimmed 时压暗表示不可用）。
+    private func browserBarButton(_ systemImage: String, size: CGFloat, dimmed: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: size))
+                .foregroundStyle(dimmed ? Color.white.opacity(0.3) : Color.white)
+                .frame(width: 44, height: 40)
         }
+        .buttonStyle(.plain)
     }
 
     /// 点收藏星：已收藏过就提示，没收藏就存当前页并提示。
