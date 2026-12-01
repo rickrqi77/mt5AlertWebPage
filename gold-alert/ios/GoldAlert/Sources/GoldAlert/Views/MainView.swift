@@ -48,6 +48,14 @@ struct MainView: View {
             }
     }
 
+    /// 雅虎浏览器的网页状态（返回/前进可用性、当前网址、收藏列表）。
+    @StateObject private var browser = YahooBrowserModel()
+    /// 收藏列表弹层开关。
+    @State private var showBookmarks = false
+    /// 地址栏正在显示/编辑的文字（不编辑时显示当前网址的域名）。
+    @State private var addressText = ""
+    @FocusState private var addressFocused: Bool
+
     var body: some View {
         // 三态画面：主画面（普通/防窥共用）在下，雅虎隐私画面常驻在上、
         // 按模式显隐。模式横滑挂在最外层——挂在主画面上时，雅虎模式下
@@ -58,6 +66,7 @@ struct MainView: View {
         }
         .contentShape(Rectangle())
         .simultaneousGesture(modeSwipeGesture)
+        .sheet(isPresented: $showBookmarks) { bookmarksSheet }
     }
 
     /// 主画面（普通/防窥共用）：无滚动、整屏紧凑排版一屏装下。
@@ -124,26 +133,129 @@ struct MainView: View {
         }
     }
 
-    /// 雅虎隐私画面（ren 2026-12-01 定）：整屏是雅虎日本首页网页（可
-    /// 滚动、可点链接，和真浏览器一样），实时价格悬浮在右上角。网页
-    /// 常驻不销毁，切走切回不重新加载；非雅虎模式时整层隐形且不接
-    /// 触摸。切回靠模式横滑（最外层手势，网页上也收得到）；价格胶囊
-    /// 双击是保底出口（回上一态）。
+    /// 雅虎隐私画面（ren 2026-12-01 定、同日晚改成浏览器形态）：整屏
+    /// 网页（雅虎日本首页起步），实时价格悬浮右上角；底部是浏览器
+    /// 操作条（返回/前进、地址栏、收藏星、收藏列表）。网页常驻不
+    /// 销毁，切走切回不重新加载；非雅虎模式时整层隐形且不接触摸。
+    /// 切回模式靠最外层横滑；价格胶囊双击是保底出口（回上一态）。
     private var yahooLayer: some View {
-        ZStack(alignment: .topTrailing) {
-            YahooWebView()
-            Text(format(model.displayPrice))
-                .font(.system(size: 17, weight: .bold).monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.black.opacity(0.55), in: Capsule())
-                .padding(.top, 10)
-                .padding(.trailing, 12)
-                .onTapGesture(count: 2) { stepMode(forward: false) }
+        VStack(spacing: 0) {
+            ZStack(alignment: .topTrailing) {
+                YahooWebView(webView: browser.webView)
+                Text(format(model.displayPrice))
+                    .font(.system(size: 17, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.black.opacity(0.55), in: Capsule())
+                    .padding(.top, 10)
+                    .padding(.trailing, 12)
+                    .onTapGesture(count: 2) { stepMode(forward: false) }
+            }
+            browserBar
         }
         .opacity(screenMode == .yahoo ? 1 : 0)
         .allowsHitTesting(screenMode == .yahoo)
+    }
+
+    /// 底部浏览器操作条（深色，仿 Safari 底栏）：返回/前进（不可用时
+    /// 自动变灰禁用）、地址栏（点开显示完整网址可改，输域名自动补
+    /// https://、输关键词走雅虎搜索）、收藏星（当前页已收藏时实心）、
+    /// 收藏列表按钮。
+    private var browserBar: some View {
+        HStack(spacing: 14) {
+            Button { browser.webView.goBack() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+            }
+            .disabled(!browser.canGoBack)
+            Button { browser.webView.goForward() } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 17, weight: .semibold))
+            }
+            .disabled(!browser.canGoForward)
+            TextField("", text: $addressText)
+                .focused($addressFocused)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .submitLabel(.go)
+                .multilineTextAlignment(.center)
+                .font(.system(size: 13))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+                .onSubmit {
+                    browser.openAddress(addressText)
+                    addressFocused = false
+                }
+            Button { toggleBookmark() } label: {
+                Image(systemName: browser.bookmarks.contains { $0.url == browser.currentURL } ? "star.fill" : "star")
+                    .font(.system(size: 16))
+            }
+            Button { showBookmarks = true } label: {
+                Image(systemName: "book")
+                    .font(.system(size: 16))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(0.88))
+        .onAppear { addressText = browser.displayHost }
+        .onChange(of: browser.currentURL) { _, _ in
+            if !addressFocused { addressText = browser.displayHost }
+        }
+        .onChange(of: addressFocused) { _, focused in
+            addressText = focused ? browser.currentURL : browser.displayHost
+        }
+    }
+
+    /// 点收藏星：已收藏过就提示，没收藏就存当前页并提示。
+    private func toggleBookmark() {
+        if browser.bookmarks.contains(where: { $0.url == browser.currentURL }) {
+            model.showToast("已在收藏里", error: false)
+        } else {
+            browser.addCurrentBookmark()
+            model.showToast("已收藏", error: false)
+        }
+    }
+
+    /// 收藏列表弹层：点一条打开该网址，左滑删除。
+    private var bookmarksSheet: some View {
+        NavigationStack {
+            List {
+                if browser.bookmarks.isEmpty {
+                    Text("还没有收藏。在浏览器底栏点星星可以收藏当前页。")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(browser.bookmarks) { item in
+                    Button {
+                        browser.openAddress(item.url)
+                        showBookmarks = false
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text(item.url)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .onDelete { browser.bookmarks.remove(atOffsets: $0) }
+            }
+            .navigationTitle("收藏")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showBookmarks = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private var header: some View {
