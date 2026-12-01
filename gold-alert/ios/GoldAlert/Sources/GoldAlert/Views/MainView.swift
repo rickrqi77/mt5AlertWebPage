@@ -10,9 +10,12 @@ struct MainView: View {
     @State private var showLiquidationDetail = false
     /// 提醒行中间一列同时显示盈亏（上）与剩余资金（下）（ren 2026-11-29
     /// 改定，取代构建 66/67 的切换按钮与 showRemainingFunds 记忆）。
-    /// 提醒列表当前页（每页 8 行）：单指上滑翻下一页、下滑翻上一页，
-    /// 立即切换、没有任何滚动效果（ren 2026-11-29 改定，取代构建 26 起
-    /// 的一页内滚动；更早的构建 22–25 分页是按钮翻页，这次是手势翻页）。
+    /// 提醒列表为一整列连续滚动（构建 75，ren 2026-11-30 改定，取代
+    /// 构建 70 的手势分页）。
+    /// 双击实时价格左侧空白区隐藏/显示整个提醒区域（ren 2026-12-01 定）：
+    /// 隐藏时中间内容全消失，只剩顶部价格区与底部按钮；不记忆，
+    /// 重启 app 后恢复显示。
+    @State private var alertsHidden = false
 
     var body: some View {
         // 无滚动：整屏紧凑排版一屏装下，提醒行分两页显示（见 alertsPanel）。
@@ -20,7 +23,12 @@ struct MainView: View {
             header
             priceHero
             // 提醒区域在上、按钮区（间隔设定/保存/取消/设定）在最底部——两者对调（ren 23:10）。
-            alertsPanel
+            // 隐藏提醒时以等高空白顶替，底部按钮位置不变（ren 2026-12-01）。
+            if alertsHidden {
+                Spacer()
+            } else {
+                alertsPanel
+            }
             toolbarRow
         }
         .padding(.horizontal, 16)
@@ -170,6 +178,17 @@ struct MainView: View {
             // MetaTrader 5（ren 2026-10-31 改定，取代 2026-10-28 的「点实时价
             // 弹最终价画面」；最终价画面只从下方平均价/最终价行打开）。
             ZStack {
+                // 双击实时价格左侧空白区：隐藏/显示提醒区域（ren 2026-12-01 定）。
+                // 热区只占价格行左侧一段，不碰价格数字本身（数字单击跳 MT5
+                // 的手势互不影响）；单击无动作，双击才切换。
+                HStack {
+                    Color.clear
+                        .frame(width: 110, height: 44)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { alertsHidden.toggle() }
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity)
                 // 实时价格只按数字本身居中（圆点不参与居中计算）：
                 // Text 作为 ZStack 直接子视图被居中，圆点用 overlay 贴在数字
                 // 右边缘再往右一点的位置。
