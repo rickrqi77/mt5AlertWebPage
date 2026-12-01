@@ -117,6 +117,11 @@ final class YahooBrowserModel: ObservableObject {
         }
     }
 
+    /// 字体加减（地址栏右侧的加减按钮）：一下 5%，钳在 50%–200%。
+    func adjustTextSize(by delta: Int) {
+        textSizePercent = min(200, max(50, textSizePercent + delta))
+    }
+
     /// 把字体大小套到当前页面：给根元素设 -webkit-text-size-adjust
     /// （Safari 的文字大小调整走的也是这个属性，多数站点都吃）。
     func applyTextSize() {

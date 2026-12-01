@@ -14,7 +14,7 @@ struct MainView: View {
     /// 构建 70 的手势分页）。
     /// 画面两态（ren 2026-12-01 晚改定，取代同日的三态循环）：普通 ⇄
     /// 网页（雅虎浏览器），中间的防窥（暗黑）模式已按 ren 要求取消。
-    /// 切换靠双指横滑（任意位置、水平距离超过半屏才生效，见文件末尾
+    /// 切换靠双指横滑（任意位置、水平距离超过 60 点就生效，见文件末尾
     /// 的 TwoFingerSwipeInstaller；单指滑动留给列表与网页滚动）；网页
     /// 上价格胶囊双击是保底出口。模式不记忆，重启 app 后回到普通。
     private enum ScreenMode {
@@ -147,7 +147,7 @@ struct MainView: View {
     /// 底部浏览器操作区（ren 2026-12-01 定，仿 Safari 两排式悬浮卡片）：
     /// 上排地址栏（胶囊形，点入显示完整网址并自动全选、直接
     /// 打字替换；输域名自动补 https://、输关键词走雅虎搜索），地址栏
-    /// 右边是网页字体大小按钮（点开菜单选百分比）；下排
+    /// 右边是网页字体加减按钮（一下 5%）；下排
     /// 五个按钮等距排开：返回/前进（不可用时变灰禁用）/收藏星（当前
     /// 页已收藏时实心）/收藏列表/回雅虎首页。整块悬浮在网页底部。
     /// 随滚动收缩（ren 2026-12-01 晚续定，仿 Safari）：网页向下滚时
@@ -176,27 +176,12 @@ struct MainView: View {
                 .padding(.horizontal, 14)
                 .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
 
-                // 地址栏右侧的网页字体大小按钮（ren 2026-12-01 定）：
-                // 点开菜单选百分比、当前档带勾；选择会存下来、换页
-                // 自动重套（逻辑在 YahooBrowserModel.textSizePercent）。
-                Menu {
-                    ForEach([85, 100, 115, 130, 150], id: \.self) { size in
-                        Button {
-                            browser.textSizePercent = size
-                        } label: {
-                            if size == browser.textSizePercent {
-                                Label("\(size)%", systemImage: "checkmark")
-                            } else {
-                                Text("\(size)%")
-                            }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "textformat.size")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 46, height: browser.barCollapsed ? 34 : 42)
-                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
+                // 地址栏右侧的网页字体加减按钮（ren 2026-12-01 定）：
+                // 一下 5%，范围 50%–200%，点完弹提示报当前百分比；
+                // 选择会存下来、换页自动重套（YahooBrowserModel）。
+                HStack(spacing: 6) {
+                    fontSizeButton("minus", delta: -5, disabled: browser.textSizePercent <= 50)
+                    fontSizeButton("plus", delta: 5, disabled: browser.textSizePercent >= 200)
                 }
             }
 
@@ -240,6 +225,22 @@ struct MainView: View {
         .onChange(of: browser.currentURL) { _, _ in
             if !addressEditing { addressText = browser.displayHost }
         }
+    }
+
+    /// 字体加减按钮（地址栏右侧、与地址栏同高的胶囊）：点一下按 5%
+    /// 调网页字体，点完用全局提示报当前百分比；到上下限时压暗禁用。
+    private func fontSizeButton(_ systemImage: String, delta: Int, disabled: Bool) -> some View {
+        Button {
+            browser.adjustTextSize(by: delta)
+            model.showToast("字体 \(browser.textSizePercent)%", error: false)
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(disabled ? Color.white.opacity(0.3) : Color.white)
+                .frame(width: 40, height: browser.barCollapsed ? 34 : 42)
+                .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
+        }
+        .disabled(disabled)
     }
 
     /// 操作区下排的图标按钮（统一样式；dimmed 时压暗表示不可用）。
@@ -661,8 +662,8 @@ struct MainView: View {
 /// 双指横滑切换模式（ren 2026-12-01 晚定，取代单指横滑）：SwiftUI 的
 /// 手势数不了手指，用 UIKit 的双指平移识别器挂到窗口根视图上——主
 /// 画面、提醒列表、网页上方都收得到；与单指滚动/点按同时识别、互不
-/// 拦截（cancelsTouchesInView 为假），抬手时水平总位移超过半屏才
-/// 切换（普通⇄网页互切、不分方向）；竖向滑动不触发（shouldBegin 里
+/// 拦截（cancelsTouchesInView 为假），抬手时水平总位移超过 60 点就
+/// 切换（ren 续定，不用滑过半屏；普通⇄网页互切、不分方向）；竖向滑动不触发（shouldBegin 里
 /// 先比横竖分量）。
 private struct TwoFingerSwipeInstaller: UIViewRepresentable {
     var onSwipe: () -> Void
@@ -721,8 +722,9 @@ private struct TwoFingerSwipeInstaller: UIViewRepresentable {
         @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
             guard pan.state == .ended else { return }
             let dx = pan.translation(in: pan.view).x
-            let half = (pan.view?.bounds.width ?? 0) / 2
-            if half > 0, abs(dx) > half { onSwipe() }
+            // 触发距离 60 点（ren 2026-12-01 续定）：不用滑过半屏，
+            // 短滑一下就切；再小容易和双指滚动混。
+            if abs(dx) > 60 { onSwipe() }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
