@@ -17,6 +17,11 @@ final class YahooBrowserModel: ObservableObject {
     @Published var canGoBack = false
     @Published var canGoForward = false
     @Published var currentURL = "https://www.yahoo.co.jp/"
+    /// 底部浏览器栏是否已收缩（ren 2026-12-01 晚定，仿 Safari）：网页
+    /// 向下滚动时底栏收起只剩地址行，向上滚或回到顶部附近展开。
+    @Published var barCollapsed = false
+    /// 上一次的纵向滚动位置（算滚动方向用）。
+    private var lastContentOffsetY: CGFloat = 0
     @Published var bookmarks: [BrowserBookmark] = [] {
         didSet { saveBookmarks() }
     }
@@ -45,6 +50,25 @@ final class YahooBrowserModel: ObservableObject {
                 let value = change.newValue??.absoluteString
                 Task { @MainActor in
                     if let value { self?.currentURL = value }
+                }
+            },
+            // 底栏随滚动收缩（仿 Safari）：离开顶部后向下滚就收起，
+            // 向上滚或回到顶部附近（<= 44）就展开；位移太小不处理，
+            // 免得高频回调白白排队。
+            webView.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] _, change in
+                guard let y = change.newValue?.y else { return }
+                Task { @MainActor in
+                    guard let self else { return }
+                    let dy = y - self.lastContentOffsetY
+                    guard abs(dy) >= 1 else { return }
+                    self.lastContentOffsetY = y
+                    if y <= 44 {
+                        self.barCollapsed = false
+                    } else if dy > 3 {
+                        self.barCollapsed = true
+                    } else if dy < -3 {
+                        self.barCollapsed = false
+                    }
                 }
             },
         ]

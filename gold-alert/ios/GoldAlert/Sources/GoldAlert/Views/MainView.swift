@@ -12,40 +12,19 @@ struct MainView: View {
     /// 改定，取代构建 66/67 的切换按钮与 showRemainingFunds 记忆）。
     /// 提醒列表为一整列连续滚动（构建 75，ren 2026-11-30 改定，取代
     /// 构建 70 的手势分页）。
-    /// 画面三态（ren 2026-12-01 定）：普通 → 防窥 → 雅虎，左滑进下一态、
-    /// 右滑回上一态（任意位置横滑、水平距离超过半屏才生效，见
-    /// modeSwipeGesture）；双击实时价格左侧空白区在普通/防窥之间切换。
-    /// 防窥模式：提醒区域隐藏、中间全空，只剩顶部价格区与底部按钮，
-    /// 且全画面文字改防窥灰（Color.stealthText）、按钮全透明无背景，
-    /// 自己能看清、旁边人看不清。雅虎模式：整屏换成雅虎日本首页网页，
-    /// 实时价格悬浮在网页上（见 yahooLayer）。模式不记忆，重启 app
-    /// 后回到普通。
-    private enum ScreenMode: Int, CaseIterable {
-        case normal, stealth, yahoo
+    /// 画面两态（ren 2026-12-01 晚改定，取代同日的三态循环）：普通 ⇄
+    /// 网页（雅虎浏览器），中间的防窥（暗黑）模式已按 ren 要求取消。
+    /// 切换靠双指横滑（任意位置、水平距离超过半屏才生效，见文件末尾
+    /// 的 TwoFingerSwipeInstaller；单指滑动留给列表与网页滚动）；网页
+    /// 上价格胶囊双击是保底出口。模式不记忆，重启 app 后回到普通。
+    private enum ScreenMode {
+        case normal, yahoo
     }
     @State private var screenMode: ScreenMode = .normal
-    /// 非普通模式即视为「提醒已隐藏」：防窥样式与提醒区收起都看它
-    /// （雅虎模式下主画面被网页层盖住、看不见，保持同一口径即可）。
-    private var alertsHidden: Bool { screenMode != .normal }
 
-    /// 三态循环走一步：forward 为左滑进下一态，否则右滑回上一态（环形）。
-    private func stepMode(forward: Bool) {
-        let all = ScreenMode.allCases
-        let idx = all.firstIndex(of: screenMode) ?? 0
-        let next = forward ? (idx + 1) % all.count : (idx - 1 + all.count) % all.count
-        screenMode = all[next]
-    }
-
-    /// 模式切换横滑：与列表纵向滚动、网页滚动同时识别，只在抬手时按
-    /// 水平总距离判定（超过半屏），竖滑时水平分量小、不会误触。
-    private var modeSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 24)
-            .onEnded { value in
-                let w = value.translation.width
-                if abs(w) > UIScreen.main.bounds.width / 2 {
-                    stepMode(forward: w < 0)
-                }
-            }
+    /// 普通与网页两态互切（不分方向）。
+    private func toggleMode() {
+        screenMode = (screenMode == .normal) ? .yahoo : .normal
     }
 
     /// 雅虎浏览器的网页状态（返回/前进可用性、当前网址、收藏列表）。
@@ -58,42 +37,36 @@ struct MainView: View {
     @State private var addressEditing = false
 
     var body: some View {
-        // 三态画面：主画面（普通/防窥共用）在下，雅虎隐私画面常驻在上、
-        // 按模式显隐。模式横滑挂在最外层——挂在主画面上时，雅虎模式下
-        // 触摸落在网页上、主画面收不到，就切不回来了。
+        // 两态画面：主画面在下，雅虎网页画面常驻在上、按模式显隐。
+        // 模式切换的双指横滑识别器挂在窗口根视图上（见
+        // TwoFingerSwipeInstaller），网页上方也收得到、能切回来。
         ZStack {
             mainContent
             yahooLayer
         }
         .contentShape(Rectangle())
-        .simultaneousGesture(modeSwipeGesture)
+        .background(TwoFingerSwipeInstaller { toggleMode() })
         .sheet(isPresented: $showBookmarks) { bookmarksSheet }
         .onChange(of: screenMode) { _, mode in
             if mode != .yahoo { browser.endEditing() }
         }
     }
 
-    /// 主画面（普通/防窥共用）：无滚动、整屏紧凑排版一屏装下。
+    /// 主画面：无滚动、整屏紧凑排版一屏装下。
     private var mainContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
             priceHero
             // 提醒区域在上、按钮区（间隔设定/保存/取消/设定）在最底部——两者对调（ren 23:10）。
-            // 隐藏提醒时以等高空白顶替，底部按钮位置不变（ren 2026-12-01）。
-            if alertsHidden {
-                Spacer()
-            } else {
-                alertsPanel
-            }
+            alertsPanel
             toolbarRow
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // 整屏都是命中区（ren 2026-12-01）：隐藏时中间是空白 Spacer、
-        // 本身不接收触摸，没有这行时从空白处起手的手势收不到（模式
-        // 横滑本体挂在 body 最外层，见 modeSwipeGesture）。
+        // 整屏都是命中区：画面空白处也算主画面的一部分（点按类手势
+        // 的落点判定用）。模式切换的双指横滑挂在窗口根视图上，不靠它。
         .contentShape(Rectangle())
         // 截图解析只在打开画面、或从别处切换回 app 时各做一次：
         // 取最新截图解析；其他时候不取不解析（ren 2026-11-19 改定，
@@ -146,11 +119,11 @@ struct MainView: View {
         return String(format: "%02d.%02d", (cents / 100) % 100, cents % 100)
     }
 
-    /// 雅虎隐私画面（ren 2026-12-01 定、同日晚改成浏览器形态）：整屏
-    /// 网页（雅虎日本首页起步），实时价格末两位悬浮左上角；底部是浏览器
+    /// 雅虎网页画面（ren 2026-12-01 定、同日晚改成浏览器形态）：整屏
+    /// 网页（雅虎日本首页起步），实时价格末段悬浮左上角；底部是浏览器
     /// 操作条（返回/前进、地址栏、收藏星、收藏列表）。网页常驻不
-    /// 销毁，切走切回不重新加载；非雅虎模式时整层隐形且不接触摸。
-    /// 切回模式靠最外层横滑；价格胶囊双击是保底出口（回上一态）。
+    /// 销毁，切走切回不重新加载；非网页模式时整层隐形且不接触摸。
+    /// 模式切换靠双指横滑；价格胶囊双击是保底出口（切回普通）。
     private var yahooLayer: some View {
         ZStack(alignment: .bottom) {
             ZStack(alignment: .topLeading) {
@@ -163,7 +136,7 @@ struct MainView: View {
                     .background(Color.black.opacity(0.55), in: Capsule())
                     .padding(.top, 10)
                     .padding(.leading, 12)
-                    .onTapGesture(count: 2) { stepMode(forward: false) }
+                    .onTapGesture(count: 2) { toggleMode() }
             }
             browserBar
         }
@@ -176,8 +149,11 @@ struct MainView: View {
     /// 打字替换；输域名自动补 https://、输关键词走雅虎搜索）；下排
     /// 五个按钮等距排开：返回/前进（不可用时变灰禁用）/收藏星（当前
     /// 页已收藏时实心）/收藏列表/回雅虎首页。整块悬浮在网页底部。
+    /// 随滚动收缩（ren 2026-12-01 晚续定，仿 Safari）：网页向下滚时
+    /// 下排按钮收起、地址行变矮，整块只剩一条瘦地址栏；向上滚或回到
+    /// 顶部附近恢复两排（状态在 YahooBrowserModel.barCollapsed）。
     private var browserBar: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: browser.barCollapsed ? 0 : 12) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .semibold))
@@ -191,43 +167,47 @@ struct MainView: View {
                         if !editing { addressText = browser.displayHost }
                     }
                 )
-                .frame(height: 42)
+                .frame(height: browser.barCollapsed ? 34 : 42)
                 // 右侧留一个与左侧图标等宽的空位，让文字视觉居中。
                 Color.clear.frame(width: 13, height: 1)
             }
             .padding(.horizontal, 14)
             .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
 
-            HStack {
-                browserBarButton("chevron.left", size: 21, dimmed: !browser.canGoBack) {
-                    browser.webView.goBack()
+            if !browser.barCollapsed {
+                HStack {
+                    browserBarButton("chevron.left", size: 21, dimmed: !browser.canGoBack) {
+                        browser.webView.goBack()
+                    }
+                    .disabled(!browser.canGoBack)
+                    Spacer()
+                    browserBarButton("chevron.right", size: 21, dimmed: !browser.canGoForward) {
+                        browser.webView.goForward()
+                    }
+                    .disabled(!browser.canGoForward)
+                    Spacer()
+                    browserBarButton(browser.bookmarks.contains { $0.url == browser.currentURL } ? "star.fill" : "star", size: 20) {
+                        toggleBookmark()
+                    }
+                    Spacer()
+                    browserBarButton("book", size: 20) {
+                        showBookmarks = true
+                    }
+                    Spacer()
+                    browserBarButton("house", size: 20) {
+                        browser.openAddress("https://www.yahoo.co.jp/")
+                    }
                 }
-                .disabled(!browser.canGoBack)
-                Spacer()
-                browserBarButton("chevron.right", size: 21, dimmed: !browser.canGoForward) {
-                    browser.webView.goForward()
-                }
-                .disabled(!browser.canGoForward)
-                Spacer()
-                browserBarButton(browser.bookmarks.contains { $0.url == browser.currentURL } ? "star.fill" : "star", size: 20) {
-                    toggleBookmark()
-                }
-                Spacer()
-                browserBarButton("book", size: 20) {
-                    showBookmarks = true
-                }
-                Spacer()
-                browserBarButton("house", size: 20) {
-                    browser.openAddress("https://www.yahoo.co.jp/")
-                }
+                .padding(.horizontal, 8)
+                .transition(.opacity)
             }
-            .padding(.horizontal, 8)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 14)
+        .padding(.top, browser.barCollapsed ? 8 : 12)
+        .padding(.bottom, browser.barCollapsed ? 10 : 14)
         .background(Color(white: 0.16).opacity(0.96), in: RoundedRectangle(cornerRadius: 26))
+        .animation(.easeInOut(duration: 0.25), value: browser.barCollapsed)
         .padding(.horizontal, 10)
         .padding(.bottom, 8)
         .onAppear { addressText = browser.displayHost }
@@ -344,10 +324,10 @@ struct MainView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "bell.badge.fill")
                         .font(.system(size: 24))
-                        .foregroundStyle(alertsHidden ? Color.stealthText : Color.appAccentText)
+                        .foregroundStyle(Color.appAccentText)
                     Text("提醒事项")
                         .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(alertsHidden ? Color.stealthText : Color.appAccentText)
+                        .foregroundStyle(Color.appAccentText)
                 }
             }
             .buttonStyle(.plain)
@@ -397,32 +377,19 @@ struct MainView: View {
             // MetaTrader 5（ren 2026-10-31 改定，取代 2026-10-28 的「点实时价
             // 弹最终价画面」；最终价画面只从下方平均价/最终价行打开）。
             ZStack {
-                // 双击实时价格左侧空白区：隐藏/显示提醒区域（ren 2026-12-01 定）。
-                // 热区只占价格行左侧一段，不碰价格数字本身（数字单击跳 MT5
-                // 的手势互不影响）；单击无动作，双击才切换。
-                HStack {
-                    Color.clear
-                        .frame(width: 110, height: 44)
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { screenMode = (screenMode == .normal) ? .stealth : .normal }
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
                 // 实时价格只按数字本身居中（圆点不参与居中计算）：
                 // Text 作为 ZStack 直接子视图被居中，圆点用 overlay 贴在数字
                 // 右边缘再往右一点的位置。
                 Text(format(model.displayPrice))
                     .font(.system(size: 32, weight: .bold).monospacedDigit())
-                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.primary)
+                    .foregroundStyle(Color.primary)
                     .contentShape(Rectangle())
                     .onTapGesture { openMT5App() }
                     .overlay(alignment: .trailing) {
                         Circle()
-                            .fill(alertsHidden
-                                  ? Color.stealthText
-                                  : (model.eaOnline
-                                     ? Color(red: 0.3, green: 0.75, blue: 0.45)
-                                     : Color(red: 0.9, green: 0.3, blue: 0.28)))
+                            .fill(model.eaOnline
+                                  ? Color(red: 0.3, green: 0.75, blue: 0.45)
+                                  : Color(red: 0.9, green: 0.3, blue: 0.28))
                             .frame(width: 9, height: 9)
                             .offset(x: 22)
                             .accessibilityLabel(model.eaOnline ? "EA 在线" : "EA 离线")
@@ -439,13 +406,13 @@ struct MainView: View {
             HStack(spacing: 14) {
                 Text(averagePriceText)
                     .font(.system(size: 24, weight: .bold).monospacedDigit())
-                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.appAccentText)
+                    .foregroundStyle(Color.appAccentText)
                 Rectangle()
-                    .fill(alertsHidden ? Color(white: 0.25) : Color.primary.opacity(0.35))
+                    .fill(Color.primary.opacity(0.35))
                     .frame(width: 1, height: 22)
                 Text(formatFinalPrice(liquidation.displayedLiquidationPrice))
                     .font(.system(size: 24, weight: .bold).monospacedDigit())
-                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.appAccentText)
+                    .foregroundStyle(Color.appAccentText)
             }
             .frame(maxWidth: .infinity, alignment: .center)
             .contentShape(Rectangle())
@@ -472,8 +439,8 @@ struct MainView: View {
                 Text(String(Int(model.step)))
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .glassButton(tint: nil, fallback: Color.primary.opacity(0.1), stealth: alertsHidden)
-                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.primary)
+                    .glassButton(tint: nil, fallback: Color.primary.opacity(0.1))
+                    .foregroundStyle(Color.primary)
             }
             .buttonStyle(.plain)
 
@@ -487,8 +454,8 @@ struct MainView: View {
                 Text("保存")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .glassButton(tint: Color.appButton, fallback: Color.appButton, stealth: alertsHidden)
-                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.white)
+                    .glassButton(tint: Color.appButton, fallback: Color.appButton)
+                    .foregroundStyle(Color.white)
             }
             .disabled(model.busy)
 
@@ -501,8 +468,8 @@ struct MainView: View {
                 Text("取消")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .glassButton(tint: Color.appButton, fallback: Color.appButton, stealth: alertsHidden)
-                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.white)
+                    .glassButton(tint: Color.appButton, fallback: Color.appButton)
+                    .foregroundStyle(Color.white)
             }
             .disabled(model.busy || model.alerts.isEmpty)
 
@@ -515,8 +482,8 @@ struct MainView: View {
                 Text("设定")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .glassButton(tint: Color.appButton, fallback: Color.appButton, stealth: alertsHidden)
-                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.white)
+                    .glassButton(tint: Color.appButton, fallback: Color.appButton)
+                    .foregroundStyle(Color.white)
             }
             .disabled(model.busy)
         }
@@ -662,5 +629,94 @@ struct MainView: View {
         let avg = String(format: "%.2f", liquidation.averageEntry)
         guard liquidation.totalLots > 0 else { return avg }
         return "\(avg)（\(String(format: "%.2f", liquidation.totalLots))）"
+    }
+}
+
+/// 双指横滑切换模式（ren 2026-12-01 晚定，取代单指横滑）：SwiftUI 的
+/// 手势数不了手指，用 UIKit 的双指平移识别器挂到窗口根视图上——主
+/// 画面、提醒列表、网页上方都收得到；与单指滚动/点按同时识别、互不
+/// 拦截（cancelsTouchesInView 为假），抬手时水平总位移超过半屏才
+/// 切换（普通⇄网页互切、不分方向）；竖向滑动不触发（shouldBegin 里
+/// 先比横竖分量）。
+private struct TwoFingerSwipeInstaller: UIViewRepresentable {
+    var onSwipe: () -> Void
+
+    func makeUIView(context: Context) -> SwipeHostView {
+        let view = SwipeHostView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        context.coordinator.hostView = view
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ uiView: SwipeHostView, context: Context) {
+        context.coordinator.onSwipe = onSwipe
+    }
+
+    static func dismantleUIView(_ uiView: SwipeHostView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe) }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onSwipe: () -> Void
+        weak var hostView: SwipeHostView?
+        private weak var attachedView: UIView?
+        private var recognizer: UIPanGestureRecognizer?
+
+        init(onSwipe: @escaping () -> Void) { self.onSwipe = onSwipe }
+
+        /// 宿主视图进窗口后调一次：把识别器挂到根视图上（只挂一次）。
+        func attachIfNeeded() {
+            guard recognizer == nil, let host = hostView, let window = host.window else { return }
+            let target = window.rootViewController?.view ?? window
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.minimumNumberOfTouches = 2
+            pan.maximumNumberOfTouches = 2
+            pan.cancelsTouchesInView = false
+            pan.delaysTouchesBegan = false
+            pan.delaysTouchesEnded = false
+            pan.delegate = self
+            target.addGestureRecognizer(pan)
+            recognizer = pan
+            attachedView = target
+        }
+
+        func detach() {
+            if let recognizer, let attachedView {
+                attachedView.removeGestureRecognizer(recognizer)
+            }
+            recognizer = nil
+            attachedView = nil
+        }
+
+        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+            guard pan.state == .ended else { return }
+            let dx = pan.translation(in: pan.view).x
+            let half = (pan.view?.bounds.width ?? 0) / 2
+            if half > 0, abs(dx) > half { onSwipe() }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let t = pan.translation(in: pan.view)
+            return abs(t.x) > abs(t.y)
+        }
+    }
+}
+
+/// 安装器的宿主视图（透明、不接收触摸）：进窗口时触发挂识别器。
+final class SwipeHostView: UIView {
+    fileprivate var coordinator: TwoFingerSwipeInstaller.Coordinator?
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { coordinator?.attachIfNeeded() }
     }
 }

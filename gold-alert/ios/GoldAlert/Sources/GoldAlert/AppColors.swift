@@ -16,10 +16,6 @@ extension Color {
     /// 且画面已固定深色模式，此色在黑底上就是系统蓝。
     static let appAccentText = Color(uiColor: .systemBlue)
 
-    /// 防窥灰（ren 2026-12-01 定）：隐藏提醒模式下全画面文字改用这个灰，
-    /// 自己凑近能看清、旁边人扫一眼看不清（黑底上约 40% 白）。
-    static let stealthText = Color(white: 0.40)
-
     /// 画面背景（ren 2026-10-28 定）：深色模式纯黑；浅色模式不用纯白，
     /// 亮度稍微压低一点点（0.93 的浅灰）。
     static let appBackground = Color(UIColor { traits in
@@ -49,18 +45,6 @@ extension View {
         } else {
             self.background(RoundedRectangle(cornerRadius: cornerRadius).fill(fallback))
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-        }
-    }
-
-    /// 隐藏（防窥）模式下的按钮外观（ren 2026-12-01 定）：stealth 为真时
-    /// 什么背景都不加（全透明），由调用处把文字改成 stealthText 灰；
-    /// 为假时与普通 glassButton 完全一致。
-    @ViewBuilder
-    func glassButton(tint: Color?, fallback: Color, cornerRadius: CGFloat = 8, stealth: Bool) -> some View {
-        if stealth {
-            self
-        } else {
-            self.glassButton(tint: tint, fallback: fallback, cornerRadius: cornerRadius)
         }
     }
 }
