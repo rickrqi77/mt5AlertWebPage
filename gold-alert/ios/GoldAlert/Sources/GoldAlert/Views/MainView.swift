@@ -14,17 +14,36 @@ struct MainView: View {
     /// 构建 70 的手势分页）。
     /// 画面两态（ren 2026-12-01 晚改定，取代同日的三态循环）：普通 ⇄
     /// 网页（雅虎浏览器），中间的防窥（暗黑）模式已按 ren 要求取消。
-    /// 切换靠双指横滑（任意位置、水平距离超过 60 点就生效，见文件末尾
-    /// 的 TwoFingerSwipeInstaller；单指滑动留给列表与网页滚动）；网页
-    /// 上价格胶囊双击是保底出口。模式不记忆，重启 app 后回到普通。
+    /// 切换靠双指横滑（任意位置，见文件末尾的 TwoFingerSwipeInstaller；
+    /// 单指滑动留给列表与网页滚动）：两页并排成一条横带，拖动时页面
+    /// 跟着手指走（ren 续定：要有滑动过程、不要直接跳变），抬手时
+    /// 位移超过 60 点就滑到另一页、否则弹回本页；网页上价格胶囊
+    /// 双击是保底出口。模式不记忆，重启 app 后回到普通。
     private enum ScreenMode {
         case normal, yahoo
     }
     @State private var screenMode: ScreenMode = .normal
+    /// 双指横滑进行中的实时水平位移（页面跟随手指用；静止时为 0）。
+    @State private var pageDragX: CGFloat = 0
 
-    /// 普通与网页两态互切（不分方向）。
+    /// 普通与网页两态互切（价格胶囊双击用，带滑动动画）。
     private func toggleMode() {
-        screenMode = (screenMode == .normal) ? .yahoo : .normal
+        withAnimation(.easeOut(duration: 0.28)) {
+            screenMode = (screenMode == .normal) ? .yahoo : .normal
+            pageDragX = 0
+        }
+    }
+
+    /// 双指横滑抬手：位移超过 60 点滑到相邻页，否则弹回本页。模式
+    /// 与位移在同一动画里变，页面从手指离开的位置顺滑到位。
+    private func endPageDrag(translationX: CGFloat) {
+        var target = screenMode
+        if screenMode == .normal, translationX < -60 { target = .yahoo }
+        if screenMode == .yahoo, translationX > 60 { target = .normal }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
+            screenMode = target
+            pageDragX = 0
+        }
     }
 
     /// 雅虎浏览器的网页状态（返回/前进可用性、当前网址、收藏列表）。
@@ -37,18 +56,30 @@ struct MainView: View {
     @State private var addressEditing = false
 
     var body: some View {
-        // 两态画面：主画面在下，雅虎网页画面常驻在上、按模式显隐。
-        // 模式切换的双指横滑识别器挂在窗口根视图上（见
-        // TwoFingerSwipeInstaller），网页上方也收得到、能切回来。
-        ZStack {
-            mainContent
-            yahooLayer
-        }
-        .contentShape(Rectangle())
-        .background(TwoFingerSwipeInstaller { toggleMode() })
-        .sheet(isPresented: $showBookmarks) { bookmarksSheet }
-        .onChange(of: screenMode) { _, mode in
-            if mode != .yahoo { browser.endEditing() }
+        // 两态画面并排成一条横带：主画面在左、雅虎网页在右，整带按
+        // 模式＋双指拖动位移横移（拖动时页面跟着手指走，抬手由
+        // endPageDrag 决定落点）。模式切换的双指横滑识别器挂在窗口
+        // 根视图上（见 TwoFingerSwipeInstaller），网页上方也收得到。
+        GeometryReader { geo in
+            let w = geo.size.width
+            // 横带位移：本页停靠位置＋拖动位移，钳在 [-w, 0]（拖过
+            // 头就停住，不露出带外空白）。
+            let strip = min(0, max(-w, (screenMode == .yahoo ? -w : 0) + pageDragX))
+            ZStack {
+                mainContent
+                    .offset(x: strip)
+                yahooLayer
+                    .offset(x: strip + w)
+            }
+            .contentShape(Rectangle())
+            .background(TwoFingerSwipeInstaller(
+                onDrag: { pageDragX = $0 },
+                onEnd: { endPageDrag(translationX: $0) }
+            ))
+            .sheet(isPresented: $showBookmarks) { bookmarksSheet }
+            .onChange(of: screenMode) { _, mode in
+                if mode != .yahoo { browser.endEditing() }
+            }
         }
     }
 
@@ -122,7 +153,8 @@ struct MainView: View {
     /// 雅虎网页画面（ren 2026-12-01 定、同日晚改成浏览器形态）：整屏
     /// 网页（雅虎日本首页起步），实时价格末段悬浮左上角；底部是浏览器
     /// 操作条（返回/前进、地址栏、收藏星、收藏列表）。网页常驻不
-    /// 销毁，切走切回不重新加载；非网页模式时整层隐形且不接触摸。
+    /// 销毁，切走切回不重新加载；非网页模式时整层停在屏幕右侧外
+    /// （横带位移在 body 里给），且不接触摸。
     /// 模式切换靠双指横滑；价格胶囊双击是保底出口（切回普通）。
     private var yahooLayer: some View {
         ZStack(alignment: .bottom) {
@@ -140,7 +172,6 @@ struct MainView: View {
             }
             browserBar
         }
-        .opacity(screenMode == .yahoo ? 1 : 0)
         .allowsHitTesting(screenMode == .yahoo)
     }
 
@@ -662,11 +693,15 @@ struct MainView: View {
 /// 双指横滑切换模式（ren 2026-12-01 晚定，取代单指横滑）：SwiftUI 的
 /// 手势数不了手指，用 UIKit 的双指平移识别器挂到窗口根视图上——主
 /// 画面、提醒列表、网页上方都收得到；与单指滚动/点按同时识别、互不
-/// 拦截（cancelsTouchesInView 为假），抬手时水平总位移超过 60 点就
-/// 切换（ren 续定，不用滑过半屏；普通⇄网页互切、不分方向）；竖向滑动不触发（shouldBegin 里
-/// 先比横竖分量）。
+/// 拦截（cancelsTouchesInView 为假）。拖动中把水平位移实时回给画面
+/// 让两页跟着手指走，抬手再回最终位移决定滑到相邻页还是弹回（阈值
+/// 60 点，ren 续定：不用滑过半屏、且要有跟随过程不要直接跳变）；
+/// 竖向滑动不触发（shouldBegin 里先比横竖分量）。
 private struct TwoFingerSwipeInstaller: UIViewRepresentable {
-    var onSwipe: () -> Void
+    /// 拖动中：实时水平位移（页面跟随手指用）。
+    var onDrag: (CGFloat) -> Void
+    /// 抬手/取消：最终水平位移（决定落点用）。
+    var onEnd: (CGFloat) -> Void
 
     func makeUIView(context: Context) -> SwipeHostView {
         let view = SwipeHostView()
@@ -678,22 +713,27 @@ private struct TwoFingerSwipeInstaller: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: SwipeHostView, context: Context) {
-        context.coordinator.onSwipe = onSwipe
+        context.coordinator.onDrag = onDrag
+        context.coordinator.onEnd = onEnd
     }
 
     static func dismantleUIView(_ uiView: SwipeHostView, coordinator: Coordinator) {
         coordinator.detach()
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe) }
+    func makeCoordinator() -> Coordinator { Coordinator(onDrag: onDrag, onEnd: onEnd) }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var onSwipe: () -> Void
+        var onDrag: (CGFloat) -> Void
+        var onEnd: (CGFloat) -> Void
         weak var hostView: SwipeHostView?
         private weak var attachedView: UIView?
         private var recognizer: UIPanGestureRecognizer?
 
-        init(onSwipe: @escaping () -> Void) { self.onSwipe = onSwipe }
+        init(onDrag: @escaping (CGFloat) -> Void, onEnd: @escaping (CGFloat) -> Void) {
+            self.onDrag = onDrag
+            self.onEnd = onEnd
+        }
 
         /// 宿主视图进窗口后调一次：把识别器挂到根视图上（只挂一次）。
         func attachIfNeeded() {
@@ -720,11 +760,15 @@ private struct TwoFingerSwipeInstaller: UIViewRepresentable {
         }
 
         @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
-            guard pan.state == .ended else { return }
             let dx = pan.translation(in: pan.view).x
-            // 触发距离 60 点（ren 2026-12-01 续定）：不用滑过半屏，
-            // 短滑一下就切；再小容易和双指滚动混。
-            if abs(dx) > 60 { onSwipe() }
+            switch pan.state {
+            case .changed:
+                onDrag(dx)
+            case .ended, .cancelled, .failed:
+                onEnd(dx)
+            default:
+                break
+            }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
