@@ -22,12 +22,22 @@ final class YahooBrowserModel: ObservableObject {
     @Published var barCollapsed = false
     /// 上一次的纵向滚动位置（算滚动方向用）。
     private var lastContentOffsetY: CGFloat = 0
+    /// 网页字体大小（百分比，ren 2026-12-01 定）：地址栏右侧按钮调，
+    /// 存 UserDefaults、重启还在；换页后新页面没有这个样式，每次
+    /// 页面加载完都要重新套用。
+    @Published var textSizePercent: Int = 100 {
+        didSet {
+            UserDefaults.standard.set(textSizePercent, forKey: Self.textSizeKey)
+            applyTextSize()
+        }
+    }
     @Published var bookmarks: [BrowserBookmark] = [] {
         didSet { saveBookmarks() }
     }
 
     private var observations: [NSKeyValueObservation] = []
     private static let bookmarksKey = "yahooBrowserBookmarks"
+    private static let textSizeKey = "yahooBrowserTextSizePercent"
 
     init() {
         webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
@@ -36,6 +46,9 @@ final class YahooBrowserModel: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: Self.bookmarksKey),
            let saved = try? JSONDecoder().decode([BrowserBookmark].self, from: data) {
             bookmarks = saved
+        }
+        if let savedSize = UserDefaults.standard.object(forKey: Self.textSizeKey) as? Int {
+            textSizePercent = savedSize
         }
         observations = [
             webView.observe(\.canGoBack, options: [.new]) { [weak self] _, change in
@@ -51,6 +64,11 @@ final class YahooBrowserModel: ObservableObject {
                 Task { @MainActor in
                     if let value { self?.currentURL = value }
                 }
+            },
+            // 页面加载完把字体大小套到新页面上（换页后样式丢失）。
+            webView.observe(\.isLoading, options: [.new]) { [weak self] _, change in
+                guard change.newValue == false else { return }
+                Task { @MainActor in self?.applyTextSize() }
             },
             // 底栏随滚动收缩（仿 Safari）：离开顶部后向下滚就收起，
             // 向上滚或回到顶部附近（<= 44）就展开；位移太小不处理，
@@ -97,6 +115,12 @@ final class YahooBrowserModel: ObservableObject {
         if let url = URL(string: target) {
             webView.load(URLRequest(url: url))
         }
+    }
+
+    /// 把字体大小套到当前页面：给根元素设 -webkit-text-size-adjust
+    /// （Safari 的文字大小调整走的也是这个属性，多数站点都吃）。
+    func applyTextSize() {
+        webView.evaluateJavaScript("document.documentElement.style.webkitTextSizeAdjust = '\(textSizePercent)%';")
     }
 
     /// 收藏当前页（标题取网页标题，没取到就用域名）。

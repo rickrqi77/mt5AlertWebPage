@@ -145,8 +145,9 @@ struct MainView: View {
     }
 
     /// 底部浏览器操作区（ren 2026-12-01 定，仿 Safari 两排式悬浮卡片）：
-    /// 上排地址栏独占一行（胶囊形，点入显示完整网址并自动全选、直接
-    /// 打字替换；输域名自动补 https://、输关键词走雅虎搜索）；下排
+    /// 上排地址栏（胶囊形，点入显示完整网址并自动全选、直接
+    /// 打字替换；输域名自动补 https://、输关键词走雅虎搜索），地址栏
+    /// 右边是网页字体大小按钮（点开菜单选百分比）；下排
     /// 五个按钮等距排开：返回/前进（不可用时变灰禁用）/收藏星（当前
     /// 页已收藏时实心）/收藏列表/回雅虎首页。整块悬浮在网页底部。
     /// 随滚动收缩（ren 2026-12-01 晚续定，仿 Safari）：网页向下滚时
@@ -154,25 +155,50 @@ struct MainView: View {
     /// 顶部附近恢复两排（状态在 YahooBrowserModel.barCollapsed）。
     private var browserBar: some View {
         VStack(spacing: browser.barCollapsed ? 0 : 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                SelectAllTextField(
-                    text: $addressText,
-                    focusText: { browser.currentURL },
-                    onSubmit: { browser.openAddress(addressText) },
-                    onEditingChanged: { editing in
-                        addressEditing = editing
-                        if !editing { addressText = browser.displayHost }
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                    SelectAllTextField(
+                        text: $addressText,
+                        focusText: { browser.currentURL },
+                        onSubmit: { browser.openAddress(addressText) },
+                        onEditingChanged: { editing in
+                            addressEditing = editing
+                            if !editing { addressText = browser.displayHost }
+                        }
+                    )
+                    .frame(height: browser.barCollapsed ? 34 : 42)
+                    // 右侧留一个与左侧图标等宽的空位，让文字视觉居中。
+                    Color.clear.frame(width: 13, height: 1)
+                }
+                .padding(.horizontal, 14)
+                .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
+
+                // 地址栏右侧的网页字体大小按钮（ren 2026-12-01 定）：
+                // 点开菜单选百分比、当前档带勾；选择会存下来、换页
+                // 自动重套（逻辑在 YahooBrowserModel.textSizePercent）。
+                Menu {
+                    ForEach([85, 100, 115, 130, 150], id: \.self) { size in
+                        Button {
+                            browser.textSizePercent = size
+                        } label: {
+                            if size == browser.textSizePercent {
+                                Label("\(size)%", systemImage: "checkmark")
+                            } else {
+                                Text("\(size)%")
+                            }
+                        }
                     }
-                )
-                .frame(height: browser.barCollapsed ? 34 : 42)
-                // 右侧留一个与左侧图标等宽的空位，让文字视觉居中。
-                Color.clear.frame(width: 13, height: 1)
+                } label: {
+                    Image(systemName: "textformat.size")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 46, height: browser.barCollapsed ? 34 : 42)
+                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
+                }
             }
-            .padding(.horizontal, 14)
-            .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
 
             if !browser.barCollapsed {
                 HStack {
