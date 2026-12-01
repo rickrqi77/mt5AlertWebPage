@@ -16,7 +16,8 @@ struct MainView: View {
     /// 隐藏时中间内容全消失，只剩顶部价格区与底部按钮；不记忆，
     /// 重启 app 后恢复显示。隐藏模式同时是防窥模式（同日续定）：全画面
     /// 文字改防窥灰（Color.stealthText）、按钮全透明无背景，自己能看清、
-    /// 旁边人看不清。
+    /// 旁边人看不清。切换方式同日再续定：在画面任意位置左右滑动、
+    /// 水平距离超过半个屏幕宽也切换（见 body 的 simultaneousGesture）。
     @State private var alertsHidden = false
 
     var body: some View {
@@ -37,6 +38,17 @@ struct MainView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // 任意位置左右滑动切换隐藏/显示（ren 2026-12-01 定）：与提醒列表的
+        // 纵向滚动同时识别、互不抢手势，只在抬手时按水平总距离判定，
+        // 超过半个屏幕宽才生效（竖滑时水平分量很小，不会误触）。
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in
+                    if abs(value.translation.width) > UIScreen.main.bounds.width / 2 {
+                        alertsHidden.toggle()
+                    }
+                }
+        )
         // 截图解析只在打开画面、或从别处切换回 app 时各做一次：
         // 取最新截图解析；其他时候不取不解析（ren 2026-11-19 改定，
         // 持续识别已取消）。找不到/图不对静默。
