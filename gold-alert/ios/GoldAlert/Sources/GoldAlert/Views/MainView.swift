@@ -38,6 +38,11 @@ struct MainView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // 整屏都是手势命中区（ren 2026-12-01 修复）：隐藏模式下中间是空白
+        // Spacer、本身不接收触摸，没有这行时滑动在空白区起手就收不到，
+        // 表现为切得进隐私模式、滑不回来；加上后任意位置起滑都算，
+        // 两个方向、两种模式互切。
+        .contentShape(Rectangle())
         // 任意位置左右滑动切换隐藏/显示（ren 2026-12-01 定）：与提醒列表的
         // 纵向滚动同时识别、互不抢手势，只在抬手时按水平总距离判定，
         // 超过半个屏幕宽才生效（竖滑时水平分量很小，不会误触）。
