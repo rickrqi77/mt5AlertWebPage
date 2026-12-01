@@ -14,7 +14,9 @@ struct MainView: View {
     /// 构建 70 的手势分页）。
     /// 双击实时价格左侧空白区隐藏/显示整个提醒区域（ren 2026-12-01 定）：
     /// 隐藏时中间内容全消失，只剩顶部价格区与底部按钮；不记忆，
-    /// 重启 app 后恢复显示。
+    /// 重启 app 后恢复显示。隐藏模式同时是防窥模式（同日续定）：全画面
+    /// 文字改防窥灰（Color.stealthText）、按钮全透明无背景，自己能看清、
+    /// 旁边人看不清。
     @State private var alertsHidden = false
 
     var body: some View {
@@ -125,10 +127,10 @@ struct MainView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "bell.badge.fill")
                         .font(.system(size: 24))
-                        .foregroundStyle(Color.appAccentText)
+                        .foregroundStyle(alertsHidden ? Color.stealthText : Color.appAccentText)
                     Text("提醒事项")
                         .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(Color.appAccentText)
+                        .foregroundStyle(alertsHidden ? Color.stealthText : Color.appAccentText)
                 }
             }
             .buttonStyle(.plain)
@@ -194,14 +196,16 @@ struct MainView: View {
                 // 右边缘再往右一点的位置。
                 Text(format(model.displayPrice))
                     .font(.system(size: 32, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.primary)
                     .contentShape(Rectangle())
                     .onTapGesture { openMT5App() }
                     .overlay(alignment: .trailing) {
                         Circle()
-                            .fill(model.eaOnline
-                                  ? Color(red: 0.3, green: 0.75, blue: 0.45)
-                                  : Color(red: 0.9, green: 0.3, blue: 0.28))
+                            .fill(alertsHidden
+                                  ? Color.stealthText
+                                  : (model.eaOnline
+                                     ? Color(red: 0.3, green: 0.75, blue: 0.45)
+                                     : Color(red: 0.9, green: 0.3, blue: 0.28)))
                             .frame(width: 9, height: 9)
                             .offset(x: 22)
                             .accessibilityLabel(model.eaOnline ? "EA 在线" : "EA 离线")
@@ -218,13 +222,13 @@ struct MainView: View {
             HStack(spacing: 14) {
                 Text(averagePriceText)
                     .font(.system(size: 24, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Color.appAccentText)
+                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.appAccentText)
                 Rectangle()
-                    .fill(Color.primary.opacity(0.35))
+                    .fill(alertsHidden ? Color(white: 0.25) : Color.primary.opacity(0.35))
                     .frame(width: 1, height: 22)
                 Text(formatFinalPrice(liquidation.displayedLiquidationPrice))
                     .font(.system(size: 24, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Color.appAccentText)
+                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.appAccentText)
             }
             .frame(maxWidth: .infinity, alignment: .center)
             .contentShape(Rectangle())
@@ -251,8 +255,8 @@ struct MainView: View {
                 Text(String(Int(model.step)))
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .glassButton(tint: nil, fallback: Color.primary.opacity(0.1))
-                    .foregroundStyle(.primary)
+                    .glassButton(tint: nil, fallback: Color.primary.opacity(0.1), stealth: alertsHidden)
+                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.primary)
             }
             .buttonStyle(.plain)
 
@@ -266,8 +270,8 @@ struct MainView: View {
                 Text("保存")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .glassButton(tint: Color.appButton, fallback: Color.appButton)
-                    .foregroundStyle(.white)
+                    .glassButton(tint: Color.appButton, fallback: Color.appButton, stealth: alertsHidden)
+                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.white)
             }
             .disabled(model.busy)
 
@@ -280,8 +284,8 @@ struct MainView: View {
                 Text("取消")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .glassButton(tint: Color.appButton, fallback: Color.appButton)
-                    .foregroundStyle(.white)
+                    .glassButton(tint: Color.appButton, fallback: Color.appButton, stealth: alertsHidden)
+                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.white)
             }
             .disabled(model.busy || model.alerts.isEmpty)
 
@@ -294,8 +298,8 @@ struct MainView: View {
                 Text("设定")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
-                    .glassButton(tint: Color.appButton, fallback: Color.appButton)
-                    .foregroundStyle(.white)
+                    .glassButton(tint: Color.appButton, fallback: Color.appButton, stealth: alertsHidden)
+                    .foregroundStyle(alertsHidden ? Color.stealthText : Color.white)
             }
             .disabled(model.busy)
         }
