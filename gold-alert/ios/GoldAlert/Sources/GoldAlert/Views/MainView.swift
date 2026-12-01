@@ -12,16 +12,56 @@ struct MainView: View {
     /// 改定，取代构建 66/67 的切换按钮与 showRemainingFunds 记忆）。
     /// 提醒列表为一整列连续滚动（构建 75，ren 2026-11-30 改定，取代
     /// 构建 70 的手势分页）。
-    /// 双击实时价格左侧空白区隐藏/显示整个提醒区域（ren 2026-12-01 定）：
-    /// 隐藏时中间内容全消失，只剩顶部价格区与底部按钮；不记忆，
-    /// 重启 app 后恢复显示。隐藏模式同时是防窥模式（同日续定）：全画面
-    /// 文字改防窥灰（Color.stealthText）、按钮全透明无背景，自己能看清、
-    /// 旁边人看不清。切换方式同日再续定：在画面任意位置左右滑动、
-    /// 水平距离超过半个屏幕宽也切换（见 body 的 simultaneousGesture）。
-    @State private var alertsHidden = false
+    /// 画面三态（ren 2026-12-01 定）：普通 → 防窥 → 雅虎，左滑进下一态、
+    /// 右滑回上一态（任意位置横滑、水平距离超过半屏才生效，见
+    /// modeSwipeGesture）；双击实时价格左侧空白区在普通/防窥之间切换。
+    /// 防窥模式：提醒区域隐藏、中间全空，只剩顶部价格区与底部按钮，
+    /// 且全画面文字改防窥灰（Color.stealthText）、按钮全透明无背景，
+    /// 自己能看清、旁边人看不清。雅虎模式：整屏换成雅虎日本首页网页，
+    /// 实时价格悬浮在网页上（见 yahooLayer）。模式不记忆，重启 app
+    /// 后回到普通。
+    private enum ScreenMode: Int, CaseIterable {
+        case normal, stealth, yahoo
+    }
+    @State private var screenMode: ScreenMode = .normal
+    /// 非普通模式即视为「提醒已隐藏」：防窥样式与提醒区收起都看它
+    /// （雅虎模式下主画面被网页层盖住、看不见，保持同一口径即可）。
+    private var alertsHidden: Bool { screenMode != .normal }
+
+    /// 三态循环走一步：forward 为左滑进下一态，否则右滑回上一态（环形）。
+    private func stepMode(forward: Bool) {
+        let all = ScreenMode.allCases
+        let idx = all.firstIndex(of: screenMode) ?? 0
+        let next = forward ? (idx + 1) % all.count : (idx - 1 + all.count) % all.count
+        screenMode = all[next]
+    }
+
+    /// 模式切换横滑：与列表纵向滚动、网页滚动同时识别，只在抬手时按
+    /// 水平总距离判定（超过半屏），竖滑时水平分量小、不会误触。
+    private var modeSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { value in
+                let w = value.translation.width
+                if abs(w) > UIScreen.main.bounds.width / 2 {
+                    stepMode(forward: w < 0)
+                }
+            }
+    }
 
     var body: some View {
-        // 无滚动：整屏紧凑排版一屏装下，提醒行分两页显示（见 alertsPanel）。
+        // 三态画面：主画面（普通/防窥共用）在下，雅虎隐私画面常驻在上、
+        // 按模式显隐。模式横滑挂在最外层——挂在主画面上时，雅虎模式下
+        // 触摸落在网页上、主画面收不到，就切不回来了。
+        ZStack {
+            mainContent
+            yahooLayer
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(modeSwipeGesture)
+    }
+
+    /// 主画面（普通/防窥共用）：无滚动、整屏紧凑排版一屏装下。
+    private var mainContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
             priceHero
@@ -38,22 +78,10 @@ struct MainView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // 整屏都是手势命中区（ren 2026-12-01 修复）：隐藏模式下中间是空白
-        // Spacer、本身不接收触摸，没有这行时滑动在空白区起手就收不到，
-        // 表现为切得进隐私模式、滑不回来；加上后任意位置起滑都算，
-        // 两个方向、两种模式互切。
+        // 整屏都是命中区（ren 2026-12-01）：隐藏时中间是空白 Spacer、
+        // 本身不接收触摸，没有这行时从空白处起手的手势收不到（模式
+        // 横滑本体挂在 body 最外层，见 modeSwipeGesture）。
         .contentShape(Rectangle())
-        // 任意位置左右滑动切换隐藏/显示（ren 2026-12-01 定）：与提醒列表的
-        // 纵向滚动同时识别、互不抢手势，只在抬手时按水平总距离判定，
-        // 超过半个屏幕宽才生效（竖滑时水平分量很小，不会误触）。
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 24)
-                .onEnded { value in
-                    if abs(value.translation.width) > UIScreen.main.bounds.width / 2 {
-                        alertsHidden.toggle()
-                    }
-                }
-        )
         // 截图解析只在打开画面、或从别处切换回 app 时各做一次：
         // 取最新截图解析；其他时候不取不解析（ren 2026-11-19 改定，
         // 持续识别已取消）。找不到/图不对静默。
@@ -94,6 +122,28 @@ struct MainView: View {
             }
             Button("取消", role: .cancel) {}
         }
+    }
+
+    /// 雅虎隐私画面（ren 2026-12-01 定）：整屏是雅虎日本首页网页（可
+    /// 滚动、可点链接，和真浏览器一样），实时价格悬浮在右上角。网页
+    /// 常驻不销毁，切走切回不重新加载；非雅虎模式时整层隐形且不接
+    /// 触摸。切回靠模式横滑（最外层手势，网页上也收得到）；价格胶囊
+    /// 双击是保底出口（回上一态）。
+    private var yahooLayer: some View {
+        ZStack(alignment: .topTrailing) {
+            YahooWebView()
+            Text(format(model.displayPrice))
+                .font(.system(size: 17, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.black.opacity(0.55), in: Capsule())
+                .padding(.top, 10)
+                .padding(.trailing, 12)
+                .onTapGesture(count: 2) { stepMode(forward: false) }
+        }
+        .opacity(screenMode == .yahoo ? 1 : 0)
+        .allowsHitTesting(screenMode == .yahoo)
     }
 
     private var header: some View {
@@ -204,7 +254,7 @@ struct MainView: View {
                     Color.clear
                         .frame(width: 110, height: 44)
                         .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { alertsHidden.toggle() }
+                        .onTapGesture(count: 2) { screenMode = (screenMode == .normal) ? .stealth : .normal }
                     Spacer()
                 }
                 .frame(maxWidth: .infinity)
