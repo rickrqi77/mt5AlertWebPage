@@ -133,23 +133,30 @@ struct MainView: View {
         }
     }
 
+    /// 悬浮价只显示价格整数部分的末两位（ren 2026-12-01 定，如
+    /// 3654.32 只显示「54」）：完整价格太显眼，两位数像网页自己的
+    /// 角标，旁边人看不出是什么；补零到两位（3705 显示「05」）。
+    private var pillPriceText: String {
+        String(format: "%02d", Int(model.displayPrice) % 100)
+    }
+
     /// 雅虎隐私画面（ren 2026-12-01 定、同日晚改成浏览器形态）：整屏
-    /// 网页（雅虎日本首页起步），实时价格悬浮右上角；底部是浏览器
+    /// 网页（雅虎日本首页起步），实时价格末两位悬浮左上角；底部是浏览器
     /// 操作条（返回/前进、地址栏、收藏星、收藏列表）。网页常驻不
     /// 销毁，切走切回不重新加载；非雅虎模式时整层隐形且不接触摸。
     /// 切回模式靠最外层横滑；价格胶囊双击是保底出口（回上一态）。
     private var yahooLayer: some View {
         VStack(spacing: 0) {
-            ZStack(alignment: .topTrailing) {
+            ZStack(alignment: .topLeading) {
                 YahooWebView(webView: browser.webView)
-                Text(format(model.displayPrice))
+                Text(pillPriceText)
                     .font(.system(size: 17, weight: .bold).monospacedDigit())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Color.black.opacity(0.55), in: Capsule())
                     .padding(.top, 10)
-                    .padding(.trailing, 12)
+                    .padding(.leading, 12)
                     .onTapGesture(count: 2) { stepMode(forward: false) }
             }
             browserBar
