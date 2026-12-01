@@ -126,7 +126,7 @@ struct SelectAllTextField: UIViewRepresentable {
         field.autocorrectionType = .no
         field.returnKeyType = .go
         field.textAlignment = .center
-        field.font = .systemFont(ofSize: 15)
+        field.font = .systemFont(ofSize: 18)
         field.textColor = .white
         field.text = text
         return field

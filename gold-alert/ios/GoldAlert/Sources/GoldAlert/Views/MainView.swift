@@ -137,11 +137,13 @@ struct MainView: View {
         }
     }
 
-    /// 悬浮价只显示价格整数部分的末两位（ren 2026-12-01 定，如
-    /// 3654.32 只显示「54」）：完整价格太显眼，两位数像网页自己的
-    /// 角标，旁边人看不出是什么；补零到两位（3705 显示「05」）。
+    /// 悬浮价只显示价格的末段：整数末两位＋小数两位（ren 2026-12-01
+    /// 定，如 3074.22 显示「74.22」）：完整价格太显眼，这样像网页
+    /// 自己的角标，旁边人看不出是什么；整数补零到两位（3700.5 显示
+    /// 「00.50」）。按总分四舍五入算，避免浮点截断把分算少一位。
     private var pillPriceText: String {
-        String(format: "%02d", Int(model.displayPrice) % 100)
+        let cents = Int((model.displayPrice * 100).rounded())
+        return String(format: "%02d.%02d", (cents / 100) % 100, cents % 100)
     }
 
     /// 雅虎隐私画面（ren 2026-12-01 定、同日晚改成浏览器形态）：整屏
@@ -271,13 +273,14 @@ struct MainView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.title)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(.white)
                             Text(item.url)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.white.opacity(0.6))
                                 .lineLimit(1)
                         }
                     }
+                    .buttonStyle(.plain)
                 }
                 .onDelete { browser.bookmarks.remove(atOffsets: $0) }
             }
@@ -289,6 +292,7 @@ struct MainView: View {
                 }
             }
         }
+        .tint(.white)
         .presentationDetents([.medium, .large])
     }
 
