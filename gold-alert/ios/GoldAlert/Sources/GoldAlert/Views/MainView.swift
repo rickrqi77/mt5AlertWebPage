@@ -188,7 +188,8 @@ struct MainView: View {
             ZStack(alignment: .topLeading) {
                 YahooWebView(webView: browser.webView)
                 Text(pillPriceText)
-                    .font(.system(size: 17, weight: .bold).monospacedDigit())
+                    // 字号 17→19（ren 2026-12-02 续定：大一点点）。
+                    .font(.system(size: 19, weight: .bold).monospacedDigit())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
