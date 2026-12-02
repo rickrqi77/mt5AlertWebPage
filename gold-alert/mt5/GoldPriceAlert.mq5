@@ -7,7 +7,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Gold Alert System"
 #property link      ""
-#property version   "1.19"
+#property version   "1.20"
 #property description "XAUUSD gold price alert EA. One request sends price and alert usage, and receives saved alerts. Telegram sent by the EA. Also executes one-shot close-all commands from the watch app (close only, never opens positions)."
 
 #include <Trade/Trade.mqh>
@@ -20,6 +20,7 @@ input int    InpSyncSeconds     = 3;                                  // One syn
 input bool   InpEnableTelegram  = false;                              // true = send Telegram when a price is crossed
 input string InpTelegramBotToken = "";                                // Bot token from BotFather
 input string InpTelegramChatId   = "";                                // Your Telegram chat id
+input string InpTelegramProfitBotToken = "";                          // Second bot token: profit-side alerts only (remaining funds up). Empty = main bot sends everything
 input bool   InpMt5Popup        = false;                              // true = MT5 popup on the PC (usually leave off)
 input bool   InpVerboseLog      = false;                              // true = log every local price read (fills Experts log)
 
@@ -65,11 +66,13 @@ string EscapeJson(const string s);
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   Print(LOG_PREFIX, "EA initialized v1.18");
+   Print(LOG_PREFIX, "EA initialized v1.20");
    if(InpEnableTelegram && StringLen(InpTelegramBotToken) > 0 && StringLen(InpTelegramChatId) > 0)
       Print(LOG_PREFIX, "Telegram: on (direct, not via Cloudflare)");
    else
       Print(LOG_PREFIX, "Telegram: off");
+   if(InpEnableTelegram && StringLen(InpTelegramProfitBotToken) > 0)
+      Print(LOG_PREFIX, "Telegram profit bot: on (profit-side alerts go to the quiet bot)");
 
    if(!HasCloudApi())
    {
@@ -380,22 +383,54 @@ void NotifyTrigger(const int alertId, const double price, const double triggerPr
    // 里 Telegram 排在上报后面，白白被 Cloudflare 一趟来回（数百 ms）堵住。
    // SendTrigger 本身是 2026-11-16 补上的（此前漏调，触发只弹窗 +
    // Telegram、服务器无从标记）。
-   SendTelegram(msg);
+   SendTelegram(msg, TriggerUsesProfitBot(triggerPrice));
    if(HasCloudApi())
       SendTrigger(alertId, price, triggerPrice, direction);
 }
 
-void SendTelegram(const string text)
+// 触发分流（ren 2026-12-02 定）：通知分两种——价格到达提醒价时
+// 剩余资金变少（浮亏方向）的走主机器人（Telegram 里保持有声音，
+// 手机震动＋手表提醒）；变多的走第二个机器人（Telegram 里把那个
+// 对话的声音设为「无」，只亮屏不震动）。判定 = 全部持仓在提醒价
+// 处的合计浮动盈亏符号，与 app 每行的盈亏同算法（(价−开仓价)×
+// 手数×100、sell 反号；这里只需要符号，金的合约大小 100 是常数
+// 因子、不影响符号）。没有持仓、或盈亏恰好为 0、或没填第二个
+// 机器人 token 时，都走主机器人（保持原行为）。
+bool TriggerUsesProfitBot(const double alertPrice)
+{
+   if(StringLen(InpTelegramProfitBotToken) < 10)
+      return false;
+   int total = PositionsTotal();
+   if(total <= 0)
+      return false;
+   double pnl = 0.0;
+   for(int i = 0; i < total; i++)
+   {
+      if(PositionGetTicket(i) == 0)
+         continue;
+      double lots = PositionGetDouble(POSITION_VOLUME);
+      double open = PositionGetDouble(POSITION_PRICE_OPEN);
+      long   type = PositionGetInteger(POSITION_TYPE);
+      double diff = alertPrice - open;
+      if(type == POSITION_TYPE_SELL)
+         diff = -diff;
+      pnl += diff * lots * 100.0;
+   }
+   return pnl > 0.0;
+}
+
+void SendTelegram(const string text, const bool useProfitBot)
 {
    if(!InpEnableTelegram)
       return;
-   if(StringLen(InpTelegramBotToken) < 10 || StringLen(InpTelegramChatId) < 1)
+   string botToken = useProfitBot ? InpTelegramProfitBotToken : InpTelegramBotToken;
+   if(StringLen(botToken) < 10 || StringLen(InpTelegramChatId) < 1)
    {
       LogErrorThrottled("ERROR: Telegram is on but Bot Token or Chat ID is empty");
       return;
    }
 
-   string url = "https://api.telegram.org/bot" + InpTelegramBotToken + "/sendMessage";
+   string url = "https://api.telegram.org/bot" + botToken + "/sendMessage";
    string body = "{\"chat_id\":\"" + InpTelegramChatId + "\",\"text\":\"" + text + "\",\"disable_web_page_preview\":true}";
 
    char post[];
@@ -421,7 +456,7 @@ void SendTelegram(const string text)
       Print(LOG_PREFIX, "ERROR: Telegram HTTP ", code, " ", CharArrayToString(result, 0, 180, CP_UTF8));
       return;
    }
-   Print(LOG_PREFIX, "Telegram sent");
+   Print(LOG_PREFIX, useProfitBot ? "Telegram sent (profit bot)" : "Telegram sent");
 }
 
 //+------------------------------------------------------------------+
