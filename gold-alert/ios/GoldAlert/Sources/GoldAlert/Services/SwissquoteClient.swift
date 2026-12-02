@@ -17,7 +17,7 @@ actor SwissquoteClient {
         try await fetchQuote(
             url: url,
             symbol: "XAUUSD",
-            errorMessage: "Swissquote 黄金报价暂时取不到"
+            errorMessage: "Swissquoteの金価格を一時的に取得できません"
         )
     }
 
@@ -26,7 +26,7 @@ actor SwissquoteClient {
         let quote = try await fetchQuote(
             url: URL(string: "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/USD/JPY")!,
             symbol: "USDJPY",
-            errorMessage: "Swissquote USD/JPY 暂时取不到"
+            errorMessage: "SwissquoteのUSD/JPYを一時的に取得できません"
         )
         return quote.price
     }

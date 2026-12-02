@@ -37,7 +37,7 @@ enum PhotoLibraryService {
 
         let all = PHAsset.fetchAssets(with: .image, options: options)
         guard let asset = all.firstObject else {
-            throw AppError.message("相册里没有可读取的截图")
+            throw AppError.message("アルバムに読み取れるスクリーンショットがありません")
         }
         return asset
     }
@@ -52,7 +52,7 @@ enum PhotoLibraryService {
 
             PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) { data, _, _, info in
                 if let cancelled = info?[PHImageCancelledKey] as? Bool, cancelled {
-                    continuation.resume(throwing: AppError.message("读取截图已取消"))
+                    continuation.resume(throwing: AppError.message("スクリーンショットの読み取りがキャンセルされました"))
                     return
                 }
                 if let error = info?[PHImageErrorKey] as? Error {
@@ -60,7 +60,7 @@ enum PhotoLibraryService {
                     return
                 }
                 guard let data, let image = UIImage(data: data) else {
-                    continuation.resume(throwing: AppError.message("无法解码截图"))
+                    continuation.resume(throwing: AppError.message("スクリーンショットをデコードできません"))
                     return
                 }
                 continuation.resume(returning: image)
@@ -101,7 +101,7 @@ enum PhotoLibraryService {
 
     static func recognizeText(in image: UIImage) async throws -> String {
         guard let cgImage = image.cgImage else {
-            throw AppError.message("截图格式无法识别")
+            throw AppError.message("スクリーンショットの形式を認識できません")
         }
 
         // 整图先识别一遍。
@@ -237,7 +237,7 @@ enum PhotoLibraryService {
                 } else if success {
                     continuation.resume(returning: ())
                 } else {
-                    continuation.resume(throwing: AppError.message("删除截图失败"))
+                    continuation.resume(throwing: AppError.message("スクリーンショットの削除に失敗しました"))
                 }
             })
         }

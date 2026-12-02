@@ -1,8 +1,8 @@
 import Foundation
 
 enum LiquidationMode: String, CaseIterable, Identifiable, Sendable {
-    case jpy = "日元模式"
-    case usd = "美元模式"
+    case jpy = "円モード"
+    case usd = "ドルモード"
 
     var id: String { rawValue }
 }

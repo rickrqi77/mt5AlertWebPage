@@ -12,11 +12,11 @@ struct AuthView: View {
                 .font(.system(size: 72))
                 .foregroundStyle(Color(red: 0.9, green: 0.25, blue: 0.22))
 
-            Text("提醒事项")
+            Text("リマインダー")
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Color.appAccentText)
 
-            Text("新设备输入一次 Token，本机以后不用再输入")
+            Text("新しいデバイスではトークンを一度入力すれば、次回から入力不要です")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -30,7 +30,7 @@ struct AuthView: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.08)))
                     .focused($tokenFocused)
 
-                TextField("Cloudflare 地址", text: $model.baseURLInput)
+                TextField("Cloudflareアドレス", text: $model.baseURLInput)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -40,7 +40,7 @@ struct AuthView: View {
                 Button {
                     Task { await model.unlock() }
                 } label: {
-                    Text(model.busy ? "验证中…" : "解锁")
+                    Text(model.busy ? "確認中…" : "ロック解除")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)

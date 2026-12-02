@@ -70,8 +70,8 @@ struct GoldAlertComplication: Widget {
         StaticConfiguration(kind: "GoldAlertComplication", provider: PriceProvider()) { entry in
             ComplicationView(entry: entry)
         }
-        .configurationDisplayName("金价")
-        .description("点按打开手表端，选间隔推送到 EA。")
+        .configurationDisplayName("金価格")
+        .description("タップしてウォッチ側を開き、間隔を選んでEAへ送信。")
         .supportedFamilies([
             .accessoryCircular,
             .accessoryRectangular,

@@ -108,7 +108,7 @@ actor CloudflareClient {
     ) throws -> URLRequest {
         let root = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: root + path) else {
-            throw AppError.message("API 地址无效")
+            throw AppError.message("APIアドレスが無効です")
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -132,7 +132,7 @@ actor CloudflareClient {
                let err = obj["error"] as? String {
                 throw AppError.message(err)
             }
-            throw AppError.message("请求失败 (\(http.statusCode))")
+            throw AppError.message("リクエスト失敗 (\(http.statusCode))")
         }
         do {
             return try JSONDecoder().decode(T.self, from: data)

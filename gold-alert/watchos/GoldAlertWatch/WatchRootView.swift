@@ -147,7 +147,7 @@ struct WatchRootView: View {
                 .padding(.vertical, 9)
             refreshPicker
             if !model.hasServerCredentials {
-                Text("未同步直发凭据，暂经手机发送")
+                Text("直接送信用の認証情報が未同期のため、スマホ経由で送信します")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -165,7 +165,7 @@ struct WatchRootView: View {
 
     private var stepPicker: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("间隔")
+            Text("間隔")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             LazyVGrid(
@@ -195,7 +195,7 @@ struct WatchRootView: View {
         HStack(spacing: 6) {
             // 标题必须一行显示（初版被步进器挤成两行，ren 看图实报）：
             // 固定固有宽度、不许换行、布局优先级最高。
-            Text("刷新间隔")
+            Text("更新間隔")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -239,25 +239,25 @@ struct WatchRootView: View {
     /// 确认/结果态收回待机。
     private var closeAllPage: some View {
         VStack(spacing: 8) {
-            Text("一键全平")
+            Text("一括決済")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             switch model.closeAllPhase {
             case .idle:
-                closeAllButton(title: "全部平仓", enabled: true) {
+                closeAllButton(title: "全ポジション決済", enabled: true) {
                     model.closeAllAskConfirm()
                 }
-                Text("平掉账户全部持仓")
+                Text("口座の全ポジションを決済")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             case .confirm:
-                Text("确认平掉全部持仓？")
+                Text("全ポジションを決済しますか？")
                     .font(.system(size: 15, weight: .semibold))
                     .multilineTextAlignment(.center)
-                closeAllButton(title: "确认全平", enabled: true) {
+                closeAllButton(title: "決済する", enabled: true) {
                     model.closeAllConfirm()
                 }
-                Button("取消") { model.closeAllCancel() }
+                Button("キャンセル") { model.closeAllCancel() }
                     .font(.caption)
             case .result(let text, let isError):
                 Text(text)

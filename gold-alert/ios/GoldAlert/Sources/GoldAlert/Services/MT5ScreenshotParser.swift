@@ -145,12 +145,12 @@ enum MT5ScreenshotParser {
                 labels: ["结余"],
                 rejectIfLineContains: ["净值", "预付款", "可用"]
             ) else {
-            throw AppError.message("截图里找不到「结余」")
+            throw AppError.message("スクリーンショットに「结余」が見つかりません")
         }
 
         guard let margin = accountValue(in: lines, label: "预付款")
             ?? findMargin(in: lines) else {
-            throw AppError.message("截图里找不到「预付款」")
+            throw AppError.message("スクリーンショットに「预付款」が見つかりません")
         }
 
         // Only real OCR lines — do not append the joined blob (that duplicated positions).
@@ -158,7 +158,7 @@ enum MT5ScreenshotParser {
         // 把数字提全、提对，不再做任何盈亏重算比对。
         let positions = extractGoldPositions(from: lines)
         guard !positions.isEmpty else {
-            throw AppError.message("截图里没有 GOLD 持仓")
+            throw AppError.message("スクリーンショットにGOLDのポジションがありません")
         }
 
         // 认全才落存：笔数与 GOLD 出现次数对不上 = 有笔被漏掉，
@@ -169,7 +169,7 @@ enum MT5ScreenshotParser {
         let expected = goldCount(in: lines)
         if expected > 0, positions.count != expected {
             throw AppError.message(
-                "持仓没认全：图上 \(expected) 笔、只认出 \(positions.count) 笔"
+                "ポジションを全部読み取れませんでした：画像は \(expected) 件、読み取れたのは \(positions.count) 件"
             )
         }
 

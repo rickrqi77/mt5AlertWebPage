@@ -151,7 +151,7 @@ final class LiquidationViewModel: ObservableObject {
 
         let allowed = await PhotoLibraryService.requestAccess()
         guard allowed else {
-            setRecognitionNote("识别失败 · \(buildLabel) · 没有相册权限")
+            setRecognitionNote("認識失敗 ・ \(buildLabel) ・ アルバムへのアクセス権がありません")
             return
         }
 
@@ -170,7 +170,7 @@ final class LiquidationViewModel: ObservableObject {
             // 但要在记录里留一句，免得 ren 以为 app 没读新图（记录不更新
             // 时看起来像识别没反应，2026-11-19 一整天反复因此误判）。
             if asset.localIdentifier == UserDefaults.standard.string(forKey: Self.processedAssetKey) {
-                setRecognitionNote("\(buildLabel) · 这张图已识别过，现在显示的就是它的结果")
+                setRecognitionNote("\(buildLabel) ・ この画像は認識済みです。表示されているのはその結果です")
                 return
             }
 
@@ -202,16 +202,16 @@ final class LiquidationViewModel: ObservableObject {
                 let entryList = data.positions
                     .map { String(format: "%.2f", $0.entryPrice) }
                     .joined(separator: "+")
-                formula = "均价 (\(entryList))÷\(data.positions.count)=\(avgText)"
+                formula = "平均価格（\(entryList)）÷\(data.positions.count)=\(avgText)"
             } else {
                 let terms = data.positions
                     .map {
                         "\(String(format: "%.2f", $0.entryPrice))×\(Self.trimNumber($0.lots))"
                     }
                     .joined(separator: "+")
-                formula = "均价 (\(terms))÷\(Self.trimNumber(data.totalLots))=\(avgText)"
+                formula = "平均価格（\(terms)）÷\(Self.trimNumber(data.totalLots))=\(avgText)"
             }
-            setRecognitionNote("识别成功 · \(buildLabel)\n\(formula)")
+            setRecognitionNote("認識成功 ・ \(buildLabel)\n\(formula)")
             UserDefaults.standard.set(asset.localIdentifier, forKey: Self.processedAssetKey)
             if let created = asset.creationDate {
                 UserDefaults.standard.set(
@@ -224,7 +224,7 @@ final class LiquidationViewModel: ObservableObject {
         } catch {
             // 静默：不提示、不清旧结果；记录只留构建号+失败原因
             // （ren 2026-11-19 定：图名与各种计数都不要）。
-            setRecognitionNote("识别失败 · \(buildLabel)\n\(error.localizedDescription)")
+            setRecognitionNote("認識失敗 ・ \(buildLabel)\n\(error.localizedDescription)")
         }
     }
 
@@ -233,7 +233,7 @@ final class LiquidationViewModel: ObservableObject {
     /// 因新构建还没在 TestFlight 出现、测的仍是旧版而误判）。
     private var buildLabel: String {
         let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        return "构建 \(version)"
+        return "ビルド \(version)"
     }
 
     /// 公式里手数的写法：0.10→「0.1」、0.50→「0.5」、0.25 保持。
