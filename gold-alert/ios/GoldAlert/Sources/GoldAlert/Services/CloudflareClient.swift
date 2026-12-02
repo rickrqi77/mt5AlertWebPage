@@ -63,6 +63,13 @@ actor CloudflareClient {
         try await post("/api/pause", baseURL: baseURL, token: token, json: ["paused": paused])
     }
 
+    /// 通知方式开关（ren 2026-12-02 定）：true = 分流通知（亏损走
+    /// 主机器人、盈利走无声的新机器人），false = 全部通知（都走主
+    /// 机器人）。存服务器 settings，EA 同步时领走执行。
+    func setNotifySplit(baseURL: String, token: String, split: Bool) async throws -> SettingsPayload {
+        try await post("/api/settings", baseURL: baseURL, token: token, json: ["notify_split": split])
+    }
+
     /// 下发一键全平指令：服务器存一条一次性指令（30 秒过期），
     /// EA 在下一次 3 秒同步的响应里领走并执行，结果经 /api/status 的
     /// last_command 回报。

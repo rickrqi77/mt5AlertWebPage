@@ -394,6 +394,30 @@ struct MainView: View {
                         }
                     }
                 }
+                // 通知方式（ren 2026-12-02 定）：全部通知 = 盈利亏损
+                // 都走主机器人（有声）；分流通知 = 只有亏损走主机器
+                // 人，盈利走新机器人 GoldProfit（Telegram 里设无声、
+                // 只亮屏）。开关存服务器，EA 同步后执行。
+                Section("通知方式") {
+                    Button {
+                        Task { await model.setNotifySplit(false) }
+                    } label: {
+                        if !model.notifySplit {
+                            Label("全部通知", systemImage: "checkmark")
+                        } else {
+                            Text("全部通知")
+                        }
+                    }
+                    Button {
+                        Task { await model.setNotifySplit(true) }
+                    } label: {
+                        if model.notifySplit {
+                            Label("分流通知（盈利无声）", systemImage: "checkmark")
+                        } else {
+                            Text("分流通知（盈利无声）")
+                        }
+                    }
+                }
                 // 暂停/恢复提醒：原画面右上按钮移到这里（ren 2026-10-28）。
                 Section {
                     Button {

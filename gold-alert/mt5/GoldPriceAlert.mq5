@@ -7,7 +7,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Gold Alert System"
 #property link      ""
-#property version   "1.20"
+#property version   "1.21"
 #property description "XAUUSD gold price alert EA. One request sends price and alert usage, and receives saved alerts. Telegram sent by the EA. Also executes one-shot close-all commands from the watch app (close only, never opens positions)."
 
 #include <Trade/Trade.mqh>
@@ -51,6 +51,7 @@ datetime   g_lastSyncTime   = 0;
 datetime   g_lastSyncLocal  = 0;
 datetime   g_lastErrorLog   = 0;
 bool       g_filePaused     = false;
+bool       g_notifySplit    = true;    // App setting (via server): true = split bots, false = main bot for all alerts
 int        g_syncSeconds    = 0;
 long       g_lastCmdId      = 0;   // Last executed close_all command id (persisted via terminal global variables)
 
@@ -66,7 +67,7 @@ string EscapeJson(const string s);
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   Print(LOG_PREFIX, "EA initialized v1.20");
+   Print(LOG_PREFIX, "EA initialized v1.21");
    if(InpEnableTelegram && StringLen(InpTelegramBotToken) > 0 && StringLen(InpTelegramChatId) > 0)
       Print(LOG_PREFIX, "Telegram: on (direct, not via Cloudflare)");
    else
@@ -398,6 +399,9 @@ void NotifyTrigger(const int alertId, const double price, const double triggerPr
 // 机器人 token 时，都走主机器人（保持原行为）。
 bool TriggerUsesProfitBot(const double alertPrice)
 {
+   // App 通知方式为「全部通知」时不分流，一律走主机器人。
+   if(!g_notifySplit)
+      return false;
    if(StringLen(InpTelegramProfitBotToken) < 10)
       return false;
    int total = PositionsTotal();
@@ -623,6 +627,13 @@ bool SyncOnce(const double bid, const double ask, const double currentPrice)
    int closeAllId = JsonGetInt(resp, "close_all_id", 0);
    if(closeAllId > 0 && closeAllId > (int)g_lastCmdId)
       ExecuteCloseAll(closeAllId);
+
+   // Notify mode (app setting, rides this sync response as a flat
+   // field): true = split (loss alerts to the main bot, profit
+   // alerts to the quiet profit bot), false = everything to the
+   // main bot. Checked before the version early-return below, like
+   // close_all_id, so a mode-only change is picked up at once.
+   g_notifySplit = JsonGetBool(resp, "notify_split", true);
 
    if(version == g_configVersion && g_alertCount >= 0 && g_configVersion >= 0)
       return true;

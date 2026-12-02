@@ -27,6 +27,11 @@ final class AppViewModel: ObservableObject {
     @Published var step: Double = 5
     @Published var alerts: [AlertItem] = []
     @Published var alertsPaused = false
+    /// 通知方式（ren 2026-12-02 定）：true = 分流通知（亏损走主机器
+    /// 人、盈利走无声的新机器人），false = 全部通知（都走主机器人）。
+    /// 真值在服务器 settings 里，这里只是它的镜像（刷新时从
+    /// /api/status 带回，改动经 /api/settings 写回）。
+    @Published var notifySplit = true
     @Published var alertsDirty = false
     @Published var busy = false
     @Published var eaOnline = false
@@ -215,6 +220,7 @@ final class AppViewModel: ObservableObject {
             let remoteDTOs = status.alerts ?? alertsPayload.alerts
             eaOnline = status.ea_online == true
             alertsPaused = status.paused == true || status.alerts_enabled == false
+            if let ns = status.notify_split { notifySplit = ns }
             if let p = status.price, p > 0 { eaPrice = p }
             // 生成/保存进行中不要用服务器的旧 step 覆盖用户刚选的新间隔。
             if !busy, let s = status.step, s > 0 { step = s }
@@ -528,6 +534,24 @@ final class AppViewModel: ObservableObject {
             )
             alertsPaused = data.paused ?? !alertsPaused
             persistState()
+        } catch {
+            showToast(error.localizedDescription, error: true)
+        }
+    }
+
+    /// 切换通知方式（全部通知 ⇄ 分流通知）：写服务器 settings，
+    /// EA 下一次同步（约 3 秒）就按新方式发。
+    func setNotifySplit(_ split: Bool) async {
+        guard split != notifySplit else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let data = try await CloudflareClient.shared.setNotifySplit(
+                baseURL: baseURL,
+                token: token,
+                split: split
+            )
+            notifySplit = data.notify_split ?? split
         } catch {
             showToast(error.localizedDescription, error: true)
         }

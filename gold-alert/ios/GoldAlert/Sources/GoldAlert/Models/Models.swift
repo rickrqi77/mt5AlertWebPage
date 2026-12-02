@@ -45,6 +45,9 @@ struct StatusPayload: Decodable, Sendable {
     var step: Double?
     var alerts_enabled: Bool?
     var paused: Bool?
+    /// 通知方式：true = 分流（亏损走主机器人、盈利走无声的新机器人），
+    /// false = 全部走主机器人（ren 2026-12-02 定，app 里可切换）。
+    var notify_split: Bool?
     var sync_seconds: Int?
     var alerts: [AlertDTO]?
     var config_version: Int?
@@ -106,6 +109,7 @@ struct SettingsPayload: Decodable, Sendable {
     var step: Double?
     var alerts_enabled: Bool?
     var paused: Bool?
+    var notify_split: Bool?
 }
 
 struct SaveAlertsResponse: Decodable, Sendable {
