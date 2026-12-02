@@ -398,8 +398,11 @@ struct MainView: View {
                 // 通知方式（ren 2026-12-02 定）：全部通知 = 盈利亏损
                 // 都走主机器人（有声）；分流通知 = 只有亏损走主机器
                 // 人，盈利走新机器人 GoldProfit（Telegram 里设无声、
-                // 只亮屏）。开关存服务器，EA 同步后执行。
-                Section("通知方式") {
+                // 只亮屏）。开关存服务器，EA 同步后执行。做成子菜单
+                // 而不是平铺两行：平铺时菜单总高度到顶，最下面的
+                // 「暂停提醒」滚不出来（ren 2026-12-02 实报），收进
+                // 子菜单让菜单回到一屏内；当前选择在子菜单里打勾。
+                Menu("通知方式") {
                     Button {
                         Task { await model.setNotifySplit(false) }
                     } label: {
@@ -853,7 +856,8 @@ final class SwipeHostView: UIView {
 /// 价格推演表（ren 2026-12-02 定）：双击实时价右侧/右上角热区打开。
 /// 从现价（打开那一刻显示价的整数部分，与提醒网格起点同口径）起，
 /// 按间隔 1 逐档罗列（不参照提醒的间隔设置）：向上 70 档、向下逐
-/// 档直到价格为 0（最多 70 档），每档给出到达该价时持仓的盈亏与
+/// 档直到价格为 0（最多 70 档），且任一侧推演到剩余资金 ≤0 就停
+/// 在该档。每档给出到达该价时持仓的盈亏与
 /// 剩余资金——公式、着色、小数位全部与提醒列表的行同口径（见
 /// MainView 的 pnl/remaining）。只显示：没有提醒按钮、不改任何
 /// 设定。锚点在打开时定格（参数由 MainView 传入），盈亏的输入
@@ -867,16 +871,24 @@ private struct PriceTableView: View {
     @Environment(\.dismiss) private var dismiss
 
     /// 档位价格（从高到低）：锚点上方 70 档、锚点本身、锚点下方
-    /// 逐档到价格 ≤0 为止（最多 70 档）。
+    /// 逐档到价格 ≤0 为止（最多 70 档）。每一侧单独向外走：推演到
+    /// 剩余资金 ≤0 的第一档就停在该档、再往外不要了（ren
+    /// 2026-12-02 定，资金归零之后没有意义）；无持仓数据（剩余资金
+    /// 算不出）时不截断，照常列满。
     private var prices: [Double] {
-        var list: [Double] = []
-        for k in stride(from: 70, through: 0, by: -1) {
-            list.append(anchor + Double(k) * step)
+        var up: [Double] = []
+        for k in 1...70 {
+            let p = anchor + Double(k) * step
+            up.append(p)
+            if let rest = remaining(at: p), rest <= 0 { break }
         }
+        var list: [Double] = up.reversed()
+        list.append(anchor)
         for k in 1...70 {
             let p = anchor - Double(k) * step
             guard p > 0 else { break }
             list.append(p)
+            if let rest = remaining(at: p), rest <= 0 { break }
         }
         return list
     }
@@ -892,19 +904,22 @@ private struct PriceTableView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
-            // 列头（与行内列宽对齐）。
+            // 列头（与行内列宽对齐）。列宽口径（ren 2026-12-02
+            // 定）：价格列收窄（推演价都是整数、字短），盈亏与剩余
+            // 资金两列加宽拉开间隔（原来各 100、间距只有 8，长数字
+            // 显示不全），盈亏改居中、剩余资金仍右对齐。
             HStack(spacing: 8) {
                 Text("价格")
-                    .frame(width: 108, alignment: .leading)
+                    .frame(width: 76, alignment: .leading)
                 Spacer(minLength: 0)
                 Text("盈亏")
-                    .frame(width: 100, alignment: .trailing)
+                    .frame(width: 112, alignment: .center)
                 Text("剩余资金")
-                    .frame(width: 100, alignment: .trailing)
+                    .frame(width: 112, alignment: .trailing)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .padding(.bottom, 6)
 
             Divider()
@@ -937,7 +952,7 @@ private struct PriceTableView: View {
             Text(priceText(price))
                 .font(.body.monospacedDigit().weight(isCurrent ? .bold : .regular))
                 .foregroundStyle(isCurrent ? Color.appAccentText : Color.primary)
-                .frame(width: 108, alignment: .leading)
+                .frame(width: 76, alignment: .leading)
             if isCurrent {
                 Text("现价")
                     .font(.caption2.weight(.bold))
@@ -947,13 +962,13 @@ private struct PriceTableView: View {
             Text(amountText(value))
                 .font(.body.monospacedDigit().weight(.semibold))
                 .foregroundStyle(pnlColor(value))
-                .frame(width: 100, alignment: .trailing)
+                .frame(width: 112, alignment: .center)
             Text(amountText(rest))
                 .font(.body.monospacedDigit().weight(.semibold))
                 .foregroundStyle(remainingColor(rest))
-                .frame(width: 100, alignment: .trailing)
+                .frame(width: 112, alignment: .trailing)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
         .frame(height: 44)
         .background(isCurrent ? Color.primary.opacity(0.07) : Color.clear)
         .overlay(alignment: .bottom) {
