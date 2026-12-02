@@ -30,7 +30,8 @@ actor CloudflareClient {
         baseURL: String,
         token: String,
         alerts: [AlertItem],
-        step: Double
+        step: Double,
+        basePrice: Double
     ) async throws -> SaveAlertsResponse {
         let payload: [[String: Any]] = alerts.map { item in
             [
@@ -39,9 +40,13 @@ actor CloudflareClient {
                 "triggered": item.enabled ? 0 : (item.triggered ? 1 : 0),
             ]
         }
+        // base_price = 设定价（ren 2026-12-02 定分流新规）：保存这批
+        // 提醒时把当时的当前价一并告诉服务器/EA，分流时 EA 按
+        // 「提醒价 vs 设定价 + 持仓方向」决定主/副通知。
         let body: [String: Any] = [
             "alerts": payload,
             "step": step,
+            "base_price": basePrice,
         ]
         return try await post("/api/alerts", baseURL: baseURL, token: token, json: body)
     }

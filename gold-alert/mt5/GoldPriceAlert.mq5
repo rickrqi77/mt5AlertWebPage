@@ -7,7 +7,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Gold Alert System"
 #property link      ""
-#property version   "1.21"
+#property version   "1.22"
 #property description "XAUUSD gold price alert EA. One request sends price and alert usage, and receives saved alerts. Telegram sent by the EA. Also executes one-shot close-all commands from the watch app (close only, never opens positions)."
 
 #include <Trade/Trade.mqh>
@@ -52,6 +52,7 @@ datetime   g_lastSyncLocal  = 0;
 datetime   g_lastErrorLog   = 0;
 bool       g_filePaused     = false;
 bool       g_notifySplit    = true;    // App setting (via server): true = split bots, false = main bot for all alerts
+double     g_basePrice      = 0.0;     // 设定价: the price when the alerts were last saved in the app (via server); split compares alert price against it
 int        g_syncSeconds    = 0;
 long       g_lastCmdId      = 0;   // Last executed close_all command id (persisted via terminal global variables)
 
@@ -67,7 +68,7 @@ string EscapeJson(const string s);
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   Print(LOG_PREFIX, "EA initialized v1.21");
+   Print(LOG_PREFIX, "EA initialized v1.22");
    if(InpEnableTelegram && StringLen(InpTelegramBotToken) > 0 && StringLen(InpTelegramChatId) > 0)
       Print(LOG_PREFIX, "Telegram: on (direct, not via Cloudflare)");
    else
@@ -389,14 +390,16 @@ void NotifyTrigger(const int alertId, const double price, const double triggerPr
       SendTrigger(alertId, price, triggerPrice, direction);
 }
 
-// 触发分流（ren 2026-12-02 定）：通知分两种——价格到达提醒价时
-// 剩余资金变少（浮亏方向）的走主机器人（Telegram 里保持有声音，
-// 手机震动＋手表提醒）；变多的走第二个机器人（Telegram 里把那个
-// 对话的声音设为「无」，只亮屏不震动）。判定 = 全部持仓在提醒价
-// 处的合计浮动盈亏符号，与 app 每行的盈亏同算法（(价−开仓价)×
-// 手数×100、sell 反号；这里只需要符号，金的合约大小 100 是常数
-// 因子、不影响符号）。没有持仓、或盈亏恰好为 0、或没填第二个
-// 机器人 token 时，都走主机器人（保持原行为）。
+// 触发分流（ren 2026-12-02 定，晚间改版）：通知分两种——「价格
+// 进一步走坏」的走主机器人（Telegram 里保持有声音，手机震动＋
+// 手表提醒）；走好的走第二个机器人（Telegram 里把那个对话的
+// 声音设为「无」，只亮屏不震动）。判定不再看浮动盈亏，改看
+// 「提醒价 vs 设定价」：设定价 = app 保存这批提醒时当时的当前
+// 价（保存时随提醒一起经服务器下发，见 g_basePrice）。持仓方向
+// 取触发当下全部持仓的净手数方向：sell 时提醒价比设定价高 =
+// 走坏 = 主通知（低或相等 = 副）；buy 时反之（提醒价比设定价
+// 低 = 走坏 = 主通知）。没有持仓/多空抵消、还没收到设定价、
+// 或没填第二个机器人 token 时，都走主机器人（保持原行为）。
 bool TriggerUsesProfitBot(const double alertPrice)
 {
    // App 通知方式为「全部通知」时不分流，一律走主机器人。
@@ -404,23 +407,26 @@ bool TriggerUsesProfitBot(const double alertPrice)
       return false;
    if(StringLen(InpTelegramProfitBotToken) < 10)
       return false;
-   int total = PositionsTotal();
-   if(total <= 0)
+   if(g_basePrice <= 0.0)
       return false;
-   double pnl = 0.0;
+   double buyLots = 0.0, sellLots = 0.0;
+   int total = PositionsTotal();
    for(int i = 0; i < total; i++)
    {
       if(PositionGetTicket(i) == 0)
          continue;
       double lots = PositionGetDouble(POSITION_VOLUME);
-      double open = PositionGetDouble(POSITION_PRICE_OPEN);
       long   type = PositionGetInteger(POSITION_TYPE);
-      double diff = alertPrice - open;
-      if(type == POSITION_TYPE_SELL)
-         diff = -diff;
-      pnl += diff * lots * 100.0;
+      if(type == POSITION_TYPE_BUY)
+         buyLots += lots;
+      else if(type == POSITION_TYPE_SELL)
+         sellLots += lots;
    }
-   return pnl > 0.0;
+   if(buyLots == sellLots)
+      return false;
+   if(sellLots > buyLots)
+      return alertPrice <= g_basePrice;
+   return alertPrice >= g_basePrice;
 }
 
 void SendTelegram(const string text, const bool useProfitBot)
@@ -634,6 +640,16 @@ bool SyncOnce(const double bid, const double ask, const double currentPrice)
    // main bot. Checked before the version early-return below, like
    // close_all_id, so a mode-only change is picked up at once.
    g_notifySplit = JsonGetBool(resp, "notify_split", true);
+
+   // 设定价 (app 保存提醒时当时的当前价，随配置下发)：分流判定
+   // 比较提醒价与它。只在有正值且变了时更新并记一行日志，方便
+   // 核对 app 那边到底传了多少。
+   double newBasePrice = JsonGetDouble(resp, "base_price", 0.0);
+   if(newBasePrice > 0.0 && MathAbs(newBasePrice - g_basePrice) > 0.0001)
+   {
+      g_basePrice = newBasePrice;
+      Print(LOG_PREFIX, "Base price (alerts set at): ", DoubleToString(g_basePrice, 2));
+   }
 
    if(version == g_configVersion && g_alertCount >= 0 && g_configVersion >= 0)
       return true;

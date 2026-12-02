@@ -318,7 +318,8 @@ final class AppViewModel: ObservableObject {
                 baseURL: baseURL,
                 token: token,
                 alerts: grid,
-                step: value
+                step: value,
+                basePrice: price
             )
             // 推送完成：服务器回显与画面网格内容一致时保留画面这份、不再整表替换，
             // 避免推送后画面无谓地再重建一次；不一致时才以服务器回显为准。
@@ -403,7 +404,8 @@ final class AppViewModel: ObservableObject {
                 baseURL: baseURL,
                 token: token,
                 alerts: grid,
-                step: newStep
+                step: newStep,
+                basePrice: price
             )
             let echoed = (data.alerts ?? []).map { $0.asItem() }
             if !echoed.isEmpty, Self.alertsFingerprint(echoed) != Self.alertsFingerprint(grid) {
@@ -468,7 +470,8 @@ final class AppViewModel: ObservableObject {
                 baseURL: baseURL,
                 token: token,
                 alerts: alerts,
-                step: step
+                step: step,
+                basePrice: displayPrice
             )
             alerts = (data.alerts ?? []).map { $0.asItem() }
             alertsDirty = false
