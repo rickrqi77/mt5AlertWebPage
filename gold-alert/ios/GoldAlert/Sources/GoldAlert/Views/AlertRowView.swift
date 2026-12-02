@@ -143,20 +143,31 @@ struct AlertRowView: View {
         return item.enabled ? "提醒" : "关闭"
     }
 
+    // 主/副配色（ren 2026-12-02 定）：被判为走坏的主通知
+    // （notifyMain）按钮用红底，一眼看出哪些是走坏侧；副通知维持
+    // 原配色（开着蓝、关闭/已用素）。主通知在关闭/已用状态下用
+    // 淡红，保住「能看出判定」又不丢开/关的区分。
     private var armColor: Color {
         if !item.enabled && item.triggered {
-            return Color.primary.opacity(0.18)
+            return item.notifyMain ? Color(uiColor: .systemRed).opacity(0.25) : Color.primary.opacity(0.18)
         }
         if item.enabled {
-            return Color.appButton
+            return item.notifyMain ? Color(uiColor: .systemRed) : Color.appButton
         }
-        return Color.primary.opacity(0.12)
+        return item.notifyMain ? Color(uiColor: .systemRed).opacity(0.3) : Color.primary.opacity(0.12)
     }
 
-    /// 玻璃染色：开着的「提醒」用系统蓝染色玻璃，关闭/已用用素玻璃
-    /// （低版本回退填充仍用 armColor，见 glassButton）。
+    /// 玻璃染色：开着的「提醒」按主/副染红/蓝玻璃，主通知的关闭/
+    /// 已用染淡红，副通知的关闭/已用用素玻璃（低版本回退填充仍用
+    /// armColor，见 glassButton）。
     private var armTint: Color? {
-        item.enabled ? Color.appButton : nil
+        if item.enabled {
+            return item.notifyMain ? Color(uiColor: .systemRed) : Color.appButton
+        }
+        if item.notifyMain {
+            return Color(uiColor: .systemRed).opacity(0.4)
+        }
+        return nil
     }
 
     /// 按钮文字色：绿色「提醒」底上用白字；灰底（关闭/已用）随外观用主色/次色，
