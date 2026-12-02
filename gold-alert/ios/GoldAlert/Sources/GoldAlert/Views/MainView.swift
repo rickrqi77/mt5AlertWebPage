@@ -8,6 +8,11 @@ struct MainView: View {
     @State private var confirmSaveEmpty = false
     /// 点最终价弹出的明细页（公式各项可看可改）。
     @State private var showLiquidationDetail = false
+    /// 价格推演表（ren 2026-12-02 定）：双击实时价右侧/右上角热区
+    /// 打开；锚点与间隔在打开那一刻定格（见 openPriceTable）。
+    @State private var showPriceTable = false
+    @State private var priceTableAnchor: Double = 0
+    @State private var priceTableStep: Double = 5
     /// 提醒行中间一列同时显示盈亏（上）与剩余资金（下）（ren 2026-11-29
     /// 改定，取代构建 66/67 的切换按钮与 showRemainingFunds 记忆）。
     /// 提醒列表为一整列连续滚动（构建 75，ren 2026-11-30 改定，取代
@@ -147,6 +152,9 @@ struct MainView: View {
         }
         .sheet(isPresented: $showLiquidationDetail) {
             LiquidationDetailView(liquidation: liquidation)
+        }
+        .sheet(isPresented: $showPriceTable) {
+            PriceTableView(anchor: priceTableAnchor, step: priceTableStep, liquidation: liquidation)
         }
         .confirmationDialog(
             "没有点「触发」的价格，EA 不会提醒。仍要保存吗？",
@@ -413,26 +421,24 @@ struct MainView: View {
             Spacer()
             // 右上角不放「退出」按钮（ren 21:54 要求去掉）；退出登录逻辑本身保留，
             // Token 失效时仍会自动回到解锁画面。
-            // 右上角透明热区：单击跳转到 XAU app（ren 2026-10-31 定，
-            // 当日早先是双击、同日晚改单击）。不显示任何东西；跳转走 XAU app
-            // 注册的 xauusd scheme，对方没装/没注册时 openURL 回报失败、弹提示。
+            // 右上角透明热区：双击打开价格推演表（ren 2026-12-02 定）。
+            // 原「跳 XAU app」（2026-10-31 定，初为双击、后改单击）就此
+            // 废止。不显示任何东西。
             Color.clear
                 .frame(width: 72, height: 36)
                 .contentShape(Rectangle())
-                .onTapGesture { openXAUApp() }
+                .onTapGesture(count: 2) { openPriceTable() }
                 .accessibilityHidden(true)
         }
     }
 
-    /// 单击主画面右上角：用 xauusd scheme 把 XAU app 拉到前台；
-    /// 打不开（未安装或对方还是没注册 scheme 的旧版）时弹提示，不假装成功。
-    private func openXAUApp() {
-        guard let url = URL(string: "xauusd://") else { return }
-        openURL(url) { accepted in
-            if !accepted {
-                model.showToast("打不开 XAU（未装或未更新）", error: true)
-            }
-        }
+    /// 打开价格推演表：锚点 = 这一刻显示价的整数部分（与提醒网格
+    /// 起点同口径）、间隔 = 当前间隔，都在打开时定格，免得实时价
+    /// 跳动或中途改间隔时整表重排（ren 2026-12-02 定）。
+    private func openPriceTable() {
+        priceTableAnchor = model.displayPrice.rounded(.down)
+        priceTableStep = model.step
+        showPriceTable = true
     }
 
     /// 点实时价格数字：用 metatrader5 scheme 把 MetaTrader 5 拉到前台
@@ -474,6 +480,11 @@ struct MainView: View {
                 // 暂停按钮已从画面去掉，改到左上角「提醒事项」菜单里（ren 2026-10-28）。
             }
             .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            // 双击价格行打开价格推演表（ren 2026-12-02 定）：手势挂
+            // 在整行上，数字左/右的空白处都收得到；点价格数字本身
+            // 仍是跳 MT5（子视图手势优先），不变。
+            .onTapGesture(count: 2) { openPriceTable() }
 
             // 平均价与最终价在同一行左右显示、中间一条竖线隔开（ren 2026-10-28）：
             // 左边平均价、右边最终价，两者同色（appAccentText 蓝；平均价两位小数，还没有持仓数据显示 --），最终价
@@ -809,5 +820,195 @@ final class SwipeHostView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil { coordinator?.attachIfNeeded() }
+    }
+}
+
+/// 价格推演表（ren 2026-12-02 定）：双击实时价右侧/右上角热区打开。
+/// 从现价（打开那一刻显示价的整数部分，与提醒网格起点同口径）起，
+/// 按当前间隔逐档罗列：向上 70 档、向下逐档直到价格为 0（最多 70
+/// 档），每档给出到达该价时持仓的盈亏与剩余资金——公式、着色、
+/// 小数位全部与提醒列表的行同口径（见 MainView 的 pnl/remaining）。
+/// 只显示：没有提醒按钮、不改任何设定。锚点与间隔在打开时定格
+/// （参数由 MainView 传入），盈亏的输入（均价/手数/方向/结余/
+/// 汇率）取 LiquidationViewModel 的最新值。
+private struct PriceTableView: View {
+    /// 打开时的现价锚点（整数部分）。
+    let anchor: Double
+    /// 打开时的间隔。
+    let step: Double
+    @ObservedObject var liquidation: LiquidationViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    /// 档位价格（从高到低）：锚点上方 70 档、锚点本身、锚点下方
+    /// 逐档到价格 ≤0 为止（最多 70 档）。
+    private var prices: [Double] {
+        var list: [Double] = []
+        for k in stride(from: 70, through: 0, by: -1) {
+            list.append(anchor + Double(k) * step)
+        }
+        for k in 1...70 {
+            let p = anchor - Double(k) * step
+            guard p > 0 else { break }
+            list.append(p)
+        }
+        return list
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("价格推演")
+                    .font(.headline)
+                Spacer()
+                Button("完成") { dismiss() }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            // 口径说明：锚点、间隔与持仓输入，让 ren 一眼知道这表
+            // 按什么在算。
+            Text(summaryText)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+
+            // 列头（与行内列宽对齐）。
+            HStack(spacing: 8) {
+                Text("价格")
+                    .frame(width: 108, alignment: .leading)
+                Spacer(minLength: 0)
+                Text("盈亏")
+                    .frame(width: 100, alignment: .trailing)
+                Text("剩余资金")
+                    .frame(width: 100, alignment: .trailing)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
+
+            Divider()
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(prices, id: \.self) { price in
+                            row(price: price)
+                                .id(price)
+                        }
+                    }
+                }
+                .onAppear {
+                    // 打开就停在现价行（居中），上下滑看各档。
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(anchor, anchor: .center)
+                    }
+                }
+            }
+        }
+        .background(Color.appBackground)
+    }
+
+    private func row(price: Double) -> some View {
+        let value = pnl(at: price)
+        let rest = remaining(at: price)
+        let isCurrent = price == anchor
+        return HStack(spacing: 8) {
+            Text(priceText(price))
+                .font(.body.monospacedDigit().weight(isCurrent ? .bold : .regular))
+                .foregroundStyle(isCurrent ? Color.appAccentText : Color.primary)
+                .frame(width: 108, alignment: .leading)
+            if isCurrent {
+                Text("现价")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Color.appAccentText)
+            }
+            Spacer(minLength: 0)
+            Text(amountText(value))
+                .font(.body.monospacedDigit().weight(.semibold))
+                .foregroundStyle(pnlColor(value))
+                .frame(width: 100, alignment: .trailing)
+            Text(amountText(rest))
+                .font(.body.monospacedDigit().weight(.semibold))
+                .foregroundStyle(remainingColor(rest))
+                .frame(width: 100, alignment: .trailing)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 44)
+        .background(isCurrent ? Color.primary.opacity(0.07) : Color.clear)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.15))
+                .frame(height: 1)
+        }
+    }
+
+    private var summaryText: String {
+        let avg = liquidation.averageEntry > 0 ? priceText(liquidation.averageEntry) : "--"
+        let side: String
+        switch liquidation.positionSide {
+        case .buy: side = "买"
+        case .sell: side = "卖"
+        case nil: side = "--"
+        }
+        let lots = String(format: "%.2f", liquidation.totalLots)
+        return "现价 \(priceText(anchor)) 起、每档 \(priceText(step))：上 70 档、下至 0 · 均价 \(avg) · \(side) \(lots) 手"
+    }
+
+    /// 与提醒行同公式（见 MainView.pnl(for:)）：(价 − 均价) × 合计
+    /// 手数 × 100，sell 反号，日元模式再 × 美日汇率；输入缺失（无
+    /// 持仓数据、日元模式无汇率）返回 nil，行内显示 --。
+    private func pnl(at price: Double) -> Double? {
+        guard price > 0, liquidation.averageEntry > 0 else { return nil }
+        var value = (price - liquidation.averageEntry) * liquidation.totalLots * 100
+        if liquidation.mode == .jpy {
+            guard liquidation.usdJpyRate > 0 else { return nil }
+            value *= liquidation.usdJpyRate
+        }
+        if liquidation.positionSide == .sell {
+            value *= -1
+        }
+        return value
+    }
+
+    /// 剩余资金 = 结余 + 该档盈亏（与 MainView.remaining(for:) 同口径）。
+    private func remaining(at price: Double) -> Double? {
+        guard let pnl = pnl(at: price) else { return nil }
+        let balance = liquidation.currentInputs.balance
+        guard balance > 0 else { return nil }
+        return balance + pnl
+    }
+
+    /// 价格文本：整数不带小数尾巴，非整数两位小数。
+    private func priceText(_ value: Double) -> String {
+        if value == value.rounded() {
+            return String(format: "%.0f", value)
+        }
+        return String(format: "%.2f", value)
+    }
+
+    /// 金额文本：日元模式只显示整数、美元模式两位小数（与提醒行同口径）。
+    private func amountText(_ value: Double?) -> String {
+        guard let value else { return "--" }
+        return liquidation.mode == .jpy ? String(format: "%.0f", value) : String(format: "%.2f", value)
+    }
+
+    /// 盈亏着色（与提醒行同口径）：盈蓝、亏红、零主色淡。
+    private func pnlColor(_ value: Double?) -> Color {
+        guard let value else { return .secondary }
+        if value > 0 { return Color(uiColor: .systemBlue) }
+        if value < 0 { return Color(red: 0.9, green: 0.4, blue: 0.35) }
+        return Color.primary.opacity(0.55)
+    }
+
+    /// 剩余资金着色（与提醒行同口径）：比当前结余少红、多蓝、相等主色。
+    private func remainingColor(_ value: Double?) -> Color {
+        guard let value else { return .secondary }
+        let balance = liquidation.currentInputs.balance
+        if value < balance { return Color(red: 0.9, green: 0.4, blue: 0.35) }
+        if value > balance { return Color(uiColor: .systemBlue) }
+        return .primary
     }
 }
