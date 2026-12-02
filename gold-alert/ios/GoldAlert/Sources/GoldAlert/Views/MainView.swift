@@ -9,10 +9,11 @@ struct MainView: View {
     /// 点最终价弹出的明细页（公式各项可看可改）。
     @State private var showLiquidationDetail = false
     /// 价格推演表（ren 2026-12-02 定）：双击实时价右侧/右上角热区
-    /// 打开；锚点与间隔在打开那一刻定格（见 openPriceTable）。
+    /// 打开；锚点在打开那一刻定格，间隔固定 1、不参照提醒的间隔
+    /// 设置（见 openPriceTable）。
     @State private var showPriceTable = false
     @State private var priceTableAnchor: Double = 0
-    @State private var priceTableStep: Double = 5
+    @State private var priceTableStep: Double = 1
     /// 提醒行中间一列同时显示盈亏（上）与剩余资金（下）（ren 2026-11-29
     /// 改定，取代构建 66/67 的切换按钮与 showRemainingFunds 记忆）。
     /// 提醒列表为一整列连续滚动（构建 75，ren 2026-11-30 改定，取代
@@ -462,7 +463,8 @@ struct MainView: View {
     /// 跳动或中途改间隔时整表重排（ren 2026-12-02 定）。
     private func openPriceTable() {
         priceTableAnchor = model.displayPrice.rounded(.down)
-        priceTableStep = model.step
+        // 间隔不参照设置，全部按 1 逐档推演（ren 2026-12-02 定）。
+        priceTableStep = 1
         showPriceTable = true
     }
 
@@ -850,16 +852,16 @@ final class SwipeHostView: UIView {
 
 /// 价格推演表（ren 2026-12-02 定）：双击实时价右侧/右上角热区打开。
 /// 从现价（打开那一刻显示价的整数部分，与提醒网格起点同口径）起，
-/// 按当前间隔逐档罗列：向上 70 档、向下逐档直到价格为 0（最多 70
-/// 档），每档给出到达该价时持仓的盈亏与剩余资金——公式、着色、
-/// 小数位全部与提醒列表的行同口径（见 MainView 的 pnl/remaining）。
-/// 只显示：没有提醒按钮、不改任何设定。锚点与间隔在打开时定格
-/// （参数由 MainView 传入），盈亏的输入（均价/手数/方向/结余/
-/// 汇率）取 LiquidationViewModel 的最新值。
+/// 按间隔 1 逐档罗列（不参照提醒的间隔设置）：向上 70 档、向下逐
+/// 档直到价格为 0（最多 70 档），每档给出到达该价时持仓的盈亏与
+/// 剩余资金——公式、着色、小数位全部与提醒列表的行同口径（见
+/// MainView 的 pnl/remaining）。只显示：没有提醒按钮、不改任何
+/// 设定。锚点在打开时定格（参数由 MainView 传入），盈亏的输入
+/// （均价/手数/方向/结余/汇率）取 LiquidationViewModel 的最新值。
 private struct PriceTableView: View {
     /// 打开时的现价锚点（整数部分）。
     let anchor: Double
-    /// 打开时的间隔。
+    /// 档位间隔（固定 1，不参照提醒的间隔设置）。
     let step: Double
     @ObservedObject var liquidation: LiquidationViewModel
     @Environment(\.dismiss) private var dismiss
@@ -889,15 +891,6 @@ private struct PriceTableView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-
-            // 口径说明：锚点、间隔与持仓输入，让 ren 一眼知道这表
-            // 按什么在算。
-            Text(summaryText)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
 
             // 列头（与行内列宽对齐）。
             HStack(spacing: 8) {
@@ -970,17 +963,7 @@ private struct PriceTableView: View {
         }
     }
 
-    private var summaryText: String {
-        let avg = liquidation.averageEntry > 0 ? priceText(liquidation.averageEntry) : "--"
-        let side: String
-        switch liquidation.positionSide {
-        case .buy: side = "买"
-        case .sell: side = "卖"
-        case nil: side = "--"
-        }
-        let lots = String(format: "%.2f", liquidation.totalLots)
-        return "现价 \(priceText(anchor)) 起、每档 \(priceText(step))：上 70 档、下至 0 · 均价 \(avg) · \(side) \(lots) 手"
-    }
+
 
     /// 与提醒行同公式（见 MainView.pnl(for:)）：(价 − 均价) × 合计
     /// 手数 × 100，sell 反号，日元模式再 × 美日汇率；输入缺失（无
