@@ -57,6 +57,7 @@ targets:
               - goldalert
         NSPhotoLibraryUsageDescription: 读取交易截图以计算黄金持仓最终价，并可在计算后删除该截图。
         NSPhotoLibraryAddUsageDescription: 用于在计算完成后按你的选择删除交易截图。
+        NSLocationWhenInUseUsageDescription: 在谷歌地图画面中显示当前位置并查询路线时使用定位。
     entitlements:
       path: ../ios/GoldAlert/GoldAlert.entitlements
     settings:

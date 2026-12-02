@@ -18,16 +18,17 @@ struct MainView: View {
     /// 改定，取代构建 66/67 的切换按钮与 showRemainingFunds 记忆）。
     /// 提醒列表为一整列连续滚动（构建 75，ren 2026-11-30 改定，取代
     /// 构建 70 的手势分页）。
-    /// 画面两态（ren 2026-12-01 晚改定，取代同日的三态循环）：普通 ⇄
-    /// 网页（雅虎浏览器），中间的防窥（暗黑）模式已按 ren 要求取消。
-    /// 切换靠双指横滑（任意位置，见文件末尾的 TwoFingerSwipeInstaller；
-    /// 单指滑动留给列表与网页滚动）：拖动时页面跟着手指走（ren 定：
-    /// 要有滑动过程、不要直接跳变），另一页从手指滑向的那侧跟进；
-    /// 抬手时位移超过 60 点就切到另一页、否则弹回本页。左右方向都
-    /// 能切（ren 2026-12-02 续定，不分方向）；网页上价格胶囊双击是
-    /// 保底出口。模式不记忆，重启 app 后回到普通。
-    private enum ScreenMode {
-        case normal, yahoo
+    /// 画面三态（ren 2026-12-02 晚续定）：普通 | 网页（雅虎浏览器）
+    /// | 谷歌地图，并排成横带、顺序固定。切换靠双指横滑（任意
+    /// 位置，见文件末尾的 TwoFingerSwipeInstaller；单指滑动留给
+    /// 列表与网页滚动）：拖动时整带跟着手指走；抬手时位移超过
+    /// 60 点就沿拖动方向落到相邻页（左滑下一页、右滑上一页，
+    /// 到头无相邻页则弹回），否则弹回本页。网页/地图上的价格
+    /// 胶囊双击是保底出口（直接回普通）。模式不记忆，重启 app
+    /// 后回到普通。（两态时代「不分方向都能切」是因为只有一页
+    /// 邻居，三态起方向决定去哪一页。）
+    private enum ScreenMode: Int {
+        case normal = 0, yahoo = 1, maps = 2
     }
     @State private var screenMode: ScreenMode = .normal
     /// 两页的横向位移（当前页的 x 偏移）：拖动中就是手指位移，静止
@@ -37,41 +38,53 @@ struct MainView: View {
     /// 切页动画的代次（防过期的动画完成回调误翻模式）。
     @State private var pageAnimID = 0
 
-    /// 价格胶囊双击切页：当前页滑出、另一页跟进到位后翻模式。
-    private func toggleMode(width: CGFloat) {
-        let next: ScreenMode = (screenMode == .normal) ? .yahoo : .normal
+    /// 切到指定页：整带滑过去（可跨页，如地图上胶囊双击直接回
+    /// 普通会从雅虎上方掠过），动画完了再翻模式、归零（视觉无
+    /// 跳变）。pageAnimID 防过期的完成回调误翻模式。
+    private func goToMode(_ target: ScreenMode, width: CGFloat) {
+        guard target != screenMode else { return }
         pageAnimID += 1
         let id = pageAnimID
+        let delta = CGFloat(screenMode.rawValue - target.rawValue) * width
         withAnimation(.spring(response: 0.3, dampingFraction: 0.9), completionCriteria: .logicallyComplete) {
-            pageOffset = (screenMode == .normal) ? -width : width
+            pageOffset = delta
         } completion: {
             guard pageAnimID == id else { return }
-            screenMode = next
+            screenMode = target
             pageOffset = 0
         }
     }
 
-    /// 双指横滑抬手：位移超过 60 点就切到另一页（不分方向——页面
-    /// 沿拖动方向滑出、另一页从那侧落位），否则弹回本页。
+    /// 双指横滑抬手：位移超过 60 点沿拖动方向切到相邻页（左滑
+    /// 下一页、右滑上一页），到头或没过门槛就弹回本页。
     private func endPageDrag(translationX: CGFloat, width: CGFloat) {
-        guard abs(translationX) > 60 else {
+        guard abs(translationX) > 60,
+              let target = ScreenMode(rawValue: screenMode.rawValue + (translationX < 0 ? 1 : -1)) else {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { pageOffset = 0 }
             return
         }
-        let next: ScreenMode = (screenMode == .normal) ? .yahoo : .normal
-        pageAnimID += 1
-        let id = pageAnimID
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.9), completionCriteria: .logicallyComplete) {
-            pageOffset = translationX > 0 ? width : -width
-        } completion: {
-            guard pageAnimID == id else { return }
-            screenMode = next
-            pageOffset = 0
-        }
+        goToMode(target, width: width)
+    }
+
+    /// 拖动中整带的位移：手指位移直接用；往没有相邻页的方向拖
+    /// （第一页右滑/最后一页左滑）只给四分之一的橡皮筋位移。
+    private func dragOffset(_ translation: CGFloat, width: CGFloat) -> CGFloat {
+        let atFirst = screenMode == .normal && translation > 0
+        let atLast = screenMode == .maps && translation < 0
+        let raw = (atFirst || atLast) ? translation * 0.25 : translation
+        return min(width, max(-width, raw))
+    }
+
+    /// 某页在横带里的 x 位置：（页序 − 当前页序）× 屏宽 + 拖动
+    /// 位移。静止时当前页落位、其余页停在屏幕外。
+    private func pageX(_ mode: ScreenMode, width: CGFloat) -> CGFloat {
+        CGFloat(mode.rawValue - screenMode.rawValue) * width + pageOffset
     }
 
     /// 雅虎浏览器的网页状态（返回/前进可用性、当前网址、收藏列表）。
     @StateObject private var browser = YahooBrowserModel()
+    /// 谷歌地图的网页状态（常驻 WKWebView，见 MapsWebView.swift）。
+    @StateObject private var mapsBrowser = MapsBrowserModel()
     /// 收藏列表弹层开关。
     @State private var showBookmarks = false
     /// 地址栏正在显示/编辑的文字（不编辑时显示当前网址的域名）。
@@ -80,30 +93,30 @@ struct MainView: View {
     @State private var addressEditing = false
 
     var body: some View {
-        // 两页叠放：当前页跟着双指拖动位移走，另一页贴在它滑向的
-        // 那一侧跟进（左滑从右进、右滑从左进，所以不分方向都能
-        // 切）。模式切换的双指横滑识别器挂在窗口根视图上（见
-        // TwoFingerSwipeInstaller），网页上方也收得到。
+        // 三页并排成横带（普通 | 雅虎 | 地图），每页位置由 pageX
+        // 推导：拖动时整带贴手指走，静止时当前页落位、其余页停
+        // 在屏幕外。模式切换的双指横滑识别器挂在窗口根视图上
+        // （见 TwoFingerSwipeInstaller），网页上方也收得到。
         GeometryReader { geo in
             let w = geo.size.width
-            let drag = min(w, max(-w, pageOffset))
-            // 另一页的位置：当前页往左移时它在右边（drag＋w），往
-            // 右移时它在左边（drag－w）。
-            let other = drag <= 0 ? drag + w : drag - w
             ZStack {
                 mainContent
-                    .offset(x: screenMode == .normal ? drag : other)
+                    .offset(x: pageX(.normal, width: w))
                 yahooLayer(width: w)
-                    .offset(x: screenMode == .yahoo ? drag : other)
+                    .offset(x: pageX(.yahoo, width: w))
+                mapsLayer(width: w)
+                    .offset(x: pageX(.maps, width: w))
             }
             .contentShape(Rectangle())
             .background(TwoFingerSwipeInstaller(
-                onDrag: { pageOffset = $0 },
+                onDrag: { pageOffset = dragOffset($0, width: w) },
                 onEnd: { endPageDrag(translationX: $0, width: w) }
             ))
             .sheet(isPresented: $showBookmarks) { bookmarksSheet }
             .onChange(of: screenMode) { _, mode in
                 if mode != .yahoo { browser.endEditing() }
+                if mode != .maps { mapsBrowser.endEditing() }
+                if mode == .maps { mapsBrowser.requestLocationIfNeeded() }
             }
         }
     }
@@ -197,11 +210,32 @@ struct MainView: View {
                     .background(Color.black.opacity(0.55), in: Capsule())
                     .padding(.top, 10)
                     .padding(.leading, 12)
-                    .onTapGesture(count: 2) { toggleMode(width: width) }
+                    .onTapGesture(count: 2) { goToMode(.normal, width: width) }
             }
             browserBar
         }
         .allowsHitTesting(screenMode == .yahoo)
+    }
+
+    /// 谷歌地图画面（ren 2026-12-02 定，第三种画面模式）：整屏
+    /// 谷歌地图网页版，搜索/路线/导航都用谷歌自己的界面；实时
+    /// 价格末段悬浮左上角（位置比雅虎胶囊低，避开顶部搜索栏）。
+    /// 网页常驻不销毁，切走切回不重新加载；非地图模式时整层
+    /// 停在屏幕外且不接触摸。胶囊双击回普通（保底出口）。
+    private func mapsLayer(width: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            MapsWebView(webView: mapsBrowser.webView)
+            Text(pillPriceText)
+                .font(.system(size: 19, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.black.opacity(0.55), in: Capsule())
+                .padding(.top, 112)
+                .padding(.leading, 12)
+                .onTapGesture(count: 2) { goToMode(.normal, width: width) }
+        }
+        .allowsHitTesting(screenMode == .maps)
     }
 
     /// 底部浏览器操作区（ren 2026-12-01 定，仿 Safari 两排式悬浮卡片）：
