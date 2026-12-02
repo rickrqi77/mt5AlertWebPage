@@ -15,34 +15,52 @@ struct MainView: View {
     /// 画面两态（ren 2026-12-01 晚改定，取代同日的三态循环）：普通 ⇄
     /// 网页（雅虎浏览器），中间的防窥（暗黑）模式已按 ren 要求取消。
     /// 切换靠双指横滑（任意位置，见文件末尾的 TwoFingerSwipeInstaller；
-    /// 单指滑动留给列表与网页滚动）：两页并排成一条横带，拖动时页面
-    /// 跟着手指走（ren 续定：要有滑动过程、不要直接跳变），抬手时
-    /// 位移超过 60 点就滑到另一页、否则弹回本页；网页上价格胶囊
-    /// 双击是保底出口。模式不记忆，重启 app 后回到普通。
+    /// 单指滑动留给列表与网页滚动）：拖动时页面跟着手指走（ren 定：
+    /// 要有滑动过程、不要直接跳变），另一页从手指滑向的那侧跟进；
+    /// 抬手时位移超过 60 点就切到另一页、否则弹回本页。左右方向都
+    /// 能切（ren 2026-12-02 续定，不分方向）；网页上价格胶囊双击是
+    /// 保底出口。模式不记忆，重启 app 后回到普通。
     private enum ScreenMode {
         case normal, yahoo
     }
     @State private var screenMode: ScreenMode = .normal
-    /// 双指横滑进行中的实时水平位移（页面跟随手指用；静止时为 0）。
-    @State private var pageDragX: CGFloat = 0
+    /// 两页的横向位移（当前页的 x 偏移）：拖动中就是手指位移，静止
+    /// 时为 0；切页动画把它推到 ±屏宽，动画完了再翻模式、归零
+    /// （视觉上无跳变）。另一页的位置由它推导（见 body）。
+    @State private var pageOffset: CGFloat = 0
+    /// 切页动画的代次（防过期的动画完成回调误翻模式）。
+    @State private var pageAnimID = 0
 
-    /// 普通与网页两态互切（价格胶囊双击用，带滑动动画）。
-    private func toggleMode() {
-        withAnimation(.easeOut(duration: 0.28)) {
-            screenMode = (screenMode == .normal) ? .yahoo : .normal
-            pageDragX = 0
+    /// 价格胶囊双击切页：当前页滑出、另一页跟进到位后翻模式。
+    private func toggleMode(width: CGFloat) {
+        let next: ScreenMode = (screenMode == .normal) ? .yahoo : .normal
+        pageAnimID += 1
+        let id = pageAnimID
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.9), completionCriteria: .logicallyComplete) {
+            pageOffset = (screenMode == .normal) ? -width : width
+        } completion: {
+            guard pageAnimID == id else { return }
+            screenMode = next
+            pageOffset = 0
         }
     }
 
-    /// 双指横滑抬手：位移超过 60 点滑到相邻页，否则弹回本页。模式
-    /// 与位移在同一动画里变，页面从手指离开的位置顺滑到位。
-    private func endPageDrag(translationX: CGFloat) {
-        var target = screenMode
-        if screenMode == .normal, translationX < -60 { target = .yahoo }
-        if screenMode == .yahoo, translationX > 60 { target = .normal }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
-            screenMode = target
-            pageDragX = 0
+    /// 双指横滑抬手：位移超过 60 点就切到另一页（不分方向——页面
+    /// 沿拖动方向滑出、另一页从那侧落位），否则弹回本页。
+    private func endPageDrag(translationX: CGFloat, width: CGFloat) {
+        guard abs(translationX) > 60 else {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { pageOffset = 0 }
+            return
+        }
+        let next: ScreenMode = (screenMode == .normal) ? .yahoo : .normal
+        pageAnimID += 1
+        let id = pageAnimID
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.9), completionCriteria: .logicallyComplete) {
+            pageOffset = translationX > 0 ? width : -width
+        } completion: {
+            guard pageAnimID == id else { return }
+            screenMode = next
+            pageOffset = 0
         }
     }
 
@@ -56,25 +74,26 @@ struct MainView: View {
     @State private var addressEditing = false
 
     var body: some View {
-        // 两态画面并排成一条横带：主画面在左、雅虎网页在右，整带按
-        // 模式＋双指拖动位移横移（拖动时页面跟着手指走，抬手由
-        // endPageDrag 决定落点）。模式切换的双指横滑识别器挂在窗口
-        // 根视图上（见 TwoFingerSwipeInstaller），网页上方也收得到。
+        // 两页叠放：当前页跟着双指拖动位移走，另一页贴在它滑向的
+        // 那一侧跟进（左滑从右进、右滑从左进，所以不分方向都能
+        // 切）。模式切换的双指横滑识别器挂在窗口根视图上（见
+        // TwoFingerSwipeInstaller），网页上方也收得到。
         GeometryReader { geo in
             let w = geo.size.width
-            // 横带位移：本页停靠位置＋拖动位移，钳在 [-w, 0]（拖过
-            // 头就停住，不露出带外空白）。
-            let strip = min(0, max(-w, (screenMode == .yahoo ? -w : 0) + pageDragX))
+            let drag = min(w, max(-w, pageOffset))
+            // 另一页的位置：当前页往左移时它在右边（drag＋w），往
+            // 右移时它在左边（drag－w）。
+            let other = drag <= 0 ? drag + w : drag - w
             ZStack {
                 mainContent
-                    .offset(x: strip)
-                yahooLayer
-                    .offset(x: strip + w)
+                    .offset(x: screenMode == .normal ? drag : other)
+                yahooLayer(width: w)
+                    .offset(x: screenMode == .yahoo ? drag : other)
             }
             .contentShape(Rectangle())
             .background(TwoFingerSwipeInstaller(
-                onDrag: { pageDragX = $0 },
-                onEnd: { endPageDrag(translationX: $0) }
+                onDrag: { pageOffset = $0 },
+                onEnd: { endPageDrag(translationX: $0, width: w) }
             ))
             .sheet(isPresented: $showBookmarks) { bookmarksSheet }
             .onChange(of: screenMode) { _, mode in
@@ -153,10 +172,10 @@ struct MainView: View {
     /// 雅虎网页画面（ren 2026-12-01 定、同日晚改成浏览器形态）：整屏
     /// 网页（雅虎日本首页起步），实时价格末段悬浮左上角；底部是浏览器
     /// 操作条（返回/前进、地址栏、收藏星、收藏列表）。网页常驻不
-    /// 销毁，切走切回不重新加载；非网页模式时整层停在屏幕右侧外
-    /// （横带位移在 body 里给），且不接触摸。
+    /// 销毁，切走切回不重新加载；非网页模式时整层停在屏幕外
+    /// （位移在 body 里给），且不接触摸。
     /// 模式切换靠双指横滑；价格胶囊双击是保底出口（切回普通）。
-    private var yahooLayer: some View {
+    private func yahooLayer(width: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
             ZStack(alignment: .topLeading) {
                 YahooWebView(webView: browser.webView)
@@ -168,7 +187,7 @@ struct MainView: View {
                     .background(Color.black.opacity(0.55), in: Capsule())
                     .padding(.top, 10)
                     .padding(.leading, 12)
-                    .onTapGesture(count: 2) { toggleMode() }
+                    .onTapGesture(count: 2) { toggleMode(width: width) }
             }
             browserBar
         }
