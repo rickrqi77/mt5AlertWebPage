@@ -474,6 +474,35 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    /// 截图识别后自动重分类（ren 2026-12-03 定）：持仓方向
+    /// （buy/sell）会变，旧标记会跟着过期——每次识别完（打开
+    /// app/切回前台时）按最新方向＋当前现价把现有提醒的主/副
+    /// 标记重算一遍，按钮颜色与通知分流随之自动对。只改标记：
+    /// 价格、开关、已用状态一律不动。标记没变就不写服务器；
+    /// 变了就静默保存（不弹提示）；本地有未保存修改时只改内存
+    /// 里的标记（颜色先对），等手动保存时一并落盘。
+    func reclassifyAlertsAfterRecognition() async {
+        guard !busy, !alerts.isEmpty, displayPrice > 0 else { return }
+        let updated = classifyNotify(alerts, currentPrice: displayPrice)
+        guard zip(updated, alerts).contains(where: { $0.notifyMain != $1.notifyMain }) else { return }
+        alerts = updated
+        persistState()
+        guard !alertsDirty else { return }
+        do {
+            let data = try await CloudflareClient.shared.saveAlerts(
+                baseURL: baseURL, token: token, alerts: updated, step: step
+            )
+            if let serverAlerts = data.alerts {
+                alerts = serverAlerts.map { $0.asItem() }
+                persistState()
+            }
+        } catch {
+            // 静默保存失败：标记先留在本地并标脏，防状态同步拿
+            // 服务器的旧标记把颜色刷回去；下次手动保存会带上。
+            alertsDirty = true
+        }
+    }
+
     func saveAlerts() async {
         for item in alerts {
             guard let p = item.priceValue, p > 0 else {

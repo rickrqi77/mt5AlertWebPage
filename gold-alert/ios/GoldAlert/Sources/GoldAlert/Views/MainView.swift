@@ -142,6 +142,9 @@ struct MainView: View {
         // 持续识别已取消）。找不到/图不对静默。
         .task {
             await liquidation.autoCalculateFromLatestScreenshot()
+            // 识别后按最新持仓方向自动重分类提醒的主/副标记
+            // （ren 2026-12-03 定，见 AppViewModel）。
+            await model.reclassifyAlertsAfterRecognition()
             // 日元模式下每行盈亏数字要用美日实时汇率，打开画面时先刷一次。
             if liquidation.mode == .jpy { await liquidation.refreshUSDJPYRate() }
         }
@@ -153,6 +156,7 @@ struct MainView: View {
                 model.onAppear()
                 Task {
                     await liquidation.autoCalculateFromLatestScreenshot()
+                    await model.reclassifyAlertsAfterRecognition()
                     if liquidation.mode == .jpy { await liquidation.refreshUSDJPYRate() }
                 }
             }
