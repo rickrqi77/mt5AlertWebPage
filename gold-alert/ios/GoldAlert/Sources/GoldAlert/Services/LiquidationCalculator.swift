@@ -10,7 +10,7 @@ enum LiquidationCalculator {
         usdJpyRate: Double
     ) throws -> LiquidationResult {
         guard usdJpyRate > 0 else {
-            throw AppError.message("USD/JPYレートが無効です")
+            throw AppError.message("USD/JPY 汇率无效")
         }
         let availableJPY = data.balance - data.margin * 0.2
         let availableUSD = availableJPY / usdJpyRate
@@ -45,10 +45,10 @@ enum LiquidationCalculator {
         usdJpyRate: Double?
     ) throws -> LiquidationResult {
         guard data.totalLots > 0 else {
-            throw AppError.message("GOLDの合計ロットが0です")
+            throw AppError.message("GOLD 总手数为 0")
         }
         guard let side = data.side else {
-            throw AppError.message("GOLDにbuyとsellが混在しているため、同じ式では最終価格を計算できません")
+            throw AppError.message("GOLD 同时有 buy 和 sell，无法用同一套公式算最终价")
         }
 
         let average = data.averageEntry

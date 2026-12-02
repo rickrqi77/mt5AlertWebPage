@@ -171,8 +171,8 @@ enum AppError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .message(let s): return s
-        case .unauthorized: return "トークンが無効です"
-        case .badResponse: return "サーバーが異常な応答を返しました"
+        case .unauthorized: return "Token 无效"
+        case .badResponse: return "服务器返回异常"
         }
     }
 }

@@ -126,7 +126,7 @@ final class WatchModel: NSObject, ObservableObject {
         if swissPrice <= 0 { await refreshPrice() }
         let price = swissPrice
         guard price > 0 else {
-            showNotice("価格をまだ取得できていません。しばらくしてからお試しください", isError: true)
+            showNotice("还没有取到价格，稍后再试", isError: true)
             return
         }
         let start = Double(Int(price))
@@ -138,9 +138,9 @@ final class WatchModel: NSObject, ObservableObject {
         rows.sort { $0.price < $1.price }
         do {
             try await WatchAPI.shared.postAlerts(baseURL: base, token: tok, step: selectedStep, rows: rows)
-            showNotice("設定済み", isError: false)
+            showNotice("已设定", isError: false)
         } catch {
-            showNotice("送信失敗：\(error.localizedDescription)", isError: true)
+            showNotice("发送失败：\(error.localizedDescription)", isError: true)
         }
     }
 
@@ -153,7 +153,7 @@ final class WatchModel: NSObject, ObservableObject {
         // 点间隔直接触发推送（无按钮）；推送进行中再点不重复发。
         guard !pushing else { return }
         guard WCSession.isSupported() else {
-            showNotice("このウォッチはスマホとの通信に対応していません", isError: true)
+            showNotice("这只手表不支持与手机通信", isError: true)
             return
         }
         let session = WCSession.default
@@ -165,14 +165,14 @@ final class WatchModel: NSObject, ObservableObject {
         ]
         guard session.activationState == .activated else {
             session.activate()
-            showNotice("ウォッチがスマホに接続されていません。しばらくしてからもう一度タップしてください", isError: true)
+            showNotice("手表还没连上手机，请稍后再点一次", isError: true)
             return
         }
         guard session.isReachable else {
             // 手机 app 当下不可达（没在运行）：排队发送，手机 app
             // 下次被唤醒/打开时由手机端执行；如实告知是排队、不装已生效。
             session.transferUserInfo(message)
-            showNotice("スマホアプリが起動していません。キューに入れました。スマホアプリを開くと有効になります", isError: false)
+            showNotice("手机 app 没在运行，已排队，打开手机 app 后生效", isError: false)
             return
         }
         pushing = true
@@ -182,11 +182,11 @@ final class WatchModel: NSObject, ObservableObject {
             if Task.isCancelled { return }
             guard let self, self.pushing else { return }
             self.pushing = false
-            self.showNotice("スマホから12秒応答がありません。スマホアプリが開いているか確認して再試行してください", isError: true)
+            self.showNotice("手机 12 秒没回话，请确认手机 app 已打开后重试", isError: true)
         }
         session.sendMessage(message, replyHandler: { [weak self] reply in
             let ok = reply["ok"] as? Bool ?? false
-            let text = reply["message"] as? String ?? (ok ? "設定済み" : "送信に失敗しました")
+            let text = reply["message"] as? String ?? (ok ? "已设定" : "推送失败")
             Task { @MainActor in
                 self?.pushWatchdogTask?.cancel()
                 self?.pushing = false
@@ -196,7 +196,7 @@ final class WatchModel: NSObject, ObservableObject {
             Task { @MainActor in
                 self?.pushWatchdogTask?.cancel()
                 self?.pushing = false
-                self?.showNotice("送信失敗：\(error.localizedDescription)", isError: true)
+                self?.showNotice("发送失败：\(error.localizedDescription)", isError: true)
             }
         })
     }
@@ -230,7 +230,7 @@ final class WatchModel: NSObject, ObservableObject {
     /// 60 秒内的排队全平（过期的宁可不平，防旧指令误平仓）。
     func closeAllConfirm() {
         guard WCSession.isSupported() else {
-            closeAllPhase = .result(text: "このウォッチはスマホとの通信に対応していません", isError: true)
+            closeAllPhase = .result(text: "这只手表不支持与手机通信", isError: true)
             scheduleCloseAllReset()
             return
         }
@@ -238,7 +238,7 @@ final class WatchModel: NSObject, ObservableObject {
         phoneReachable = session.isReachable
         guard session.activationState == .activated else {
             session.activate()
-            closeAllPhase = .result(text: "ウォッチがスマホに接続されていません。しばらくしてからお試しください", isError: true)
+            closeAllPhase = .result(text: "手表还没连上手机，请稍后再试", isError: true)
             scheduleCloseAllReset()
             return
         }
@@ -247,7 +247,7 @@ final class WatchModel: NSObject, ObservableObject {
                 "command": "closeAll",
                 "ts": Date().timeIntervalSince1970,
             ])
-            closeAllPhase = .result(text: "スマホアプリが起動していません。キュー済み：60秒以内にスマホアプリを開くと実行されます", isError: false)
+            closeAllPhase = .result(text: "手机没在运行，已排队：60 秒内打开手机 app 才执行", isError: false)
             scheduleCloseAllReset()
             return
         }
@@ -257,14 +257,14 @@ final class WatchModel: NSObject, ObservableObject {
             errorHandler: { [weak self] error in
                 Task { @MainActor in
                     self?.closeAllPhase = .result(
-                        text: "送信失敗：\(error.localizedDescription)",
+                        text: "发送失败：\(error.localizedDescription)",
                         isError: true
                     )
                     self?.scheduleCloseAllReset()
                 }
             }
         )
-        closeAllPhase = .result(text: "決済コマンドを送信しました", isError: false)
+        closeAllPhase = .result(text: "平仓指令已发送", isError: false)
         scheduleCloseAllReset()
     }
 

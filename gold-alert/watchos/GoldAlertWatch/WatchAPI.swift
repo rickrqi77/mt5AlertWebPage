@@ -26,18 +26,18 @@ actor WatchAPI {
 
     func fetchSwissPrice() async throws -> Double {
         guard let url = URL(string: "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD") else {
-            throw WatchPriceError.message("価格アドレスが無効です")
+            throw WatchPriceError.message("报价地址无效")
         }
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 12
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw WatchPriceError.message("Swissquoteの金価格を一時的に取得できません")
+            throw WatchPriceError.message("Swissquote 黄金报价暂时取不到")
         }
         let rows = try JSONDecoder().decode([SwissRow].self, from: data)
         guard let price = Self.pickMidPrice(from: rows), price > 0 else {
-            throw WatchPriceError.message("Swissquoteの金価格を一時的に取得できません")
+            throw WatchPriceError.message("Swissquote 黄金报价暂时取不到")
         }
         return price
     }
@@ -50,7 +50,7 @@ actor WatchAPI {
     func postAlerts(baseURL: String, token: String, step: Double, rows: [(price: Double, enabled: Bool)]) async throws {
         let base = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(base)/api/alerts") else {
-            throw WatchPriceError.message("サーバーアドレスが無効です")
+            throw WatchPriceError.message("服务器地址无效")
         }
         let payload: [[String: Any]] = rows.map {
             ["price": $0.price, "enabled": $0.enabled, "triggered": 0]
@@ -64,7 +64,7 @@ actor WatchAPI {
         request.timeoutInterval = 15
         let (_, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw WatchPriceError.message("サーバーが設定を受け付けませんでした")
+            throw WatchPriceError.message("服务器没有接受设定")
         }
     }
 

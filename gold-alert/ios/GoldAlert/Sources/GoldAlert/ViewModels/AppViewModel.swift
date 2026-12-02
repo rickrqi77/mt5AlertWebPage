@@ -78,11 +78,11 @@ final class AppViewModel: ObservableObject {
         WatchBridge.shared.activate()
         WatchBridge.shared.onSetGridCommand = { [weak self] step, perSide in
             await self?.handleWatchSetGrid(step: step, perSide: perSide)
-                ?? (false, "スマホ側の準備ができていません")
+                ?? (false, "手机端还没准备好")
         }
         WatchBridge.shared.onCloseAll = { [weak self] in
             await self?.handleWatchCloseAll()
-                ?? ["ok": false, "message": "スマホ側の準備ができていません"]
+                ?? ["ok": false, "message": "手机端还没准备好"]
         }
         WatchBridge.shared.credentialsProvider = { [weak self] in
             guard let self, self.isUnlocked, !self.token.isEmpty else { return nil }
@@ -101,11 +101,11 @@ final class AppViewModel: ObservableObject {
         let base = baseURLInput.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !t.isEmpty else {
-            authError = "APIトークンを入力してください"
+            authError = "请输入 API Token"
             return
         }
         guard !base.isEmpty else {
-            authError = "Cloudflareアドレスを入力してください"
+            authError = "请输入 Cloudflare 地址"
             return
         }
 
@@ -120,7 +120,7 @@ final class AppViewModel: ObservableObject {
             tokenInput = ""
             isUnlocked = true
             startLoops()
-            showToast("ロック解除済み", error: false)
+            showToast("已解锁", error: false)
         } catch {
             authError = error.localizedDescription
             isUnlocked = false
@@ -247,7 +247,7 @@ final class AppViewModel: ObservableObject {
             persistState()
         } catch AppError.unauthorized {
             logout()
-            authError = "トークンが無効です"
+            authError = "Token 无效"
         } catch {
             // 切入画面/后台刷新失败不弹红色错误提示；3 秒后会自动再刷。
         }
@@ -300,7 +300,7 @@ final class AppViewModel: ObservableObject {
             alertsDirty = wasDirty
             step = previousStep
             persistState()
-            showToast(priceSource == .ea ? "EA価格がまだありません" : "Swiss価格がまだありません", error: true)
+            showToast(priceSource == .ea ? "还没有 EA 价格" : "还没有 Swiss 价格", error: true)
             return
         }
 
@@ -344,16 +344,16 @@ final class AppViewModel: ObservableObject {
     /// 不在线时如实回话（这个信息不额外花时间）。
     func handleWatchCloseAll() async -> [String: Any] {
         guard isUnlocked, !token.isEmpty else {
-            return ["ok": false, "message": "スマホ側がロックされています。先にスマホでリマインダーを開いてください"]
+            return ["ok": false, "message": "手机端未解锁，先在手机上打开提醒事项"]
         }
         do {
             let cmd = try await CloudflareClient.shared.sendCloseAllCommand(baseURL: baseURL, token: token)
             if cmd.ea_online == false {
-                return ["ok": false, "message": "EAがオフラインのため、コマンドを実行できません"]
+                return ["ok": false, "message": "EA 不在线，指令没人执行"]
             }
-            return ["ok": true, "message": "決済コマンドを送信しました"]
+            return ["ok": true, "message": "平仓指令已发送"]
         } catch {
-            return ["ok": false, "message": "コマンドを送信できませんでした。スマホの通信を確認してください"]
+            return ["ok": false, "message": "指令没发出去，检查手机网络"]
         }
     }
 
@@ -364,7 +364,7 @@ final class AppViewModel: ObservableObject {
     /// 与 maxAlerts 一致）；手表只会发 3/5/7。
     func handleWatchSetGrid(step newStep: Double, perSide: Int) async -> (Bool, String) {
         guard isUnlocked, !token.isEmpty else {
-            return (false, "スマホ側がロックされています。先にスマホでリマインダーを開いてください")
+            return (false, "手机端未解锁，先在手机上打开提醒事项")
         }
         let side = min(max(perSide, 1), 7)
         let previousStep = step
@@ -389,7 +389,7 @@ final class AppViewModel: ObservableObject {
             alertsDirty = wasDirty
             step = previousStep
             persistState()
-            return (false, "スマホに価格がまだありません")
+            return (false, "手机上还没有价格")
         }
 
         let grid = classifyNotify(Self.buildGrid(centerPrice: price, step: newStep, perSide: side), currentPrice: price)
@@ -412,7 +412,7 @@ final class AppViewModel: ObservableObject {
             alertsDirty = false
             persistState()
             flashDone()
-            return (true, "設定済み ・ 間隔 \(String(format: "%g", newStep)) ・ 全 \(grid.count) 件")
+            return (true, "已设定 · 间隔 \(String(format: "%g", newStep)) · 共 \(grid.count) 个")
         } catch {
             alertsDirty = true
             persistState()
@@ -506,12 +506,12 @@ final class AppViewModel: ObservableObject {
     func saveAlerts() async {
         for item in alerts {
             guard let p = item.priceValue, p > 0 else {
-                showToast("無効な価格があります：\(item.priceText)", error: true)
+                showToast("存在无效价格：\(item.priceText)", error: true)
                 return
             }
         }
         guard alerts.count <= Self.maxAlerts else {
-            showToast("アラートは最大 \(Self.maxAlerts) 件までです", error: true)
+            showToast("最多 \(Self.maxAlerts) 个提醒", error: true)
             return
         }
         busy = true
@@ -546,7 +546,7 @@ final class AppViewModel: ObservableObject {
             price = displayPrice
         }
         guard price > 0 else {
-            showToast(priceSource == .ea ? "EA価格がまだありません" : "Swiss価格がまだありません", error: true)
+            showToast(priceSource == .ea ? "还没有 EA 价格" : "还没有 Swiss 价格", error: true)
             return nil
         }
         return Self.buildGrid(centerPrice: price, step: step)

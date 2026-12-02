@@ -175,14 +175,14 @@ struct MainView: View {
             PriceTableView(anchor: priceTableAnchor, step: priceTableStep, liquidation: liquidation)
         }
         .confirmationDialog(
-            "「オン」になっている価格がありません。EAは通知しません。それでも保存しますか？",
+            "没有点「触发」的价格，EA 不会提醒。仍要保存吗？",
             isPresented: $confirmSaveEmpty,
             titleVisibility: .visible
         ) {
-            Button("そのまま保存") {
+            Button("仍要保存") {
                 Task { await model.saveAlerts() }
             }
-            Button("キャンセル", role: .cancel) {}
+            Button("取消", role: .cancel) {}
         }
     }
 
@@ -330,7 +330,7 @@ struct MainView: View {
     private func fontSizeButton(_ systemImage: String, delta: Int, disabled: Bool) -> some View {
         Button {
             browser.adjustTextSize(by: delta)
-            model.showToast("文字サイズ \(browser.textSizePercent)%", error: false)
+            model.showToast("字体 \(browser.textSizePercent)%", error: false)
         } label: {
             Image(systemName: systemImage)
                 .font(.system(size: 15, weight: .bold))
@@ -355,10 +355,10 @@ struct MainView: View {
     /// 点收藏星：已收藏过就提示，没收藏就存当前页并提示。
     private func toggleBookmark() {
         if browser.bookmarks.contains(where: { $0.url == browser.currentURL }) {
-            model.showToast("すでにお気に入りにあります", error: false)
+            model.showToast("已在收藏里", error: false)
         } else {
             browser.addCurrentBookmark()
-            model.showToast("お気に入りに追加しました", error: false)
+            model.showToast("已收藏", error: false)
         }
     }
 
@@ -367,7 +367,7 @@ struct MainView: View {
         NavigationStack {
             List {
                 if browser.bookmarks.isEmpty {
-                    Text("お気に入りはまだありません。ブラウザ下部の星をタップすると現在のページを登録できます。")
+                    Text("还没有收藏。在浏览器底栏点星星可以收藏当前页。")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(browser.bookmarks) { item in
@@ -389,11 +389,11 @@ struct MainView: View {
                 }
                 .onDelete { browser.bookmarks.remove(atOffsets: $0) }
             }
-            .navigationTitle("お気に入り")
+            .navigationTitle("收藏")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完了") { showBookmarks = false }
+                    Button("完成") { showBookmarks = false }
                 }
             }
         }
@@ -407,7 +407,7 @@ struct MainView: View {
             // 以及实时价格来源（EA 推送价 / Swiss 报价），还有暂停/恢复提醒。两项设定都会记住，
             // 下次打开画面默认沿用。
             Menu {
-                Section("最終価格モード") {
+                Section("最终价模式") {
                     ForEach(LiquidationMode.allCases) { mode in
                         Button {
                             Task { await liquidation.switchMode(mode) }
@@ -420,7 +420,7 @@ struct MainView: View {
                         }
                     }
                 }
-                Section("価格の取得元") {
+                Section("实时价格来源") {
                     ForEach(PriceSource.allCases) { source in
                         Button {
                             model.setPriceSource(source)
@@ -440,23 +440,23 @@ struct MainView: View {
                 // 而不是平铺两行：平铺时菜单总高度到顶，最下面的
                 // 「暂停提醒」滚不出来（ren 2026-12-02 实报），收进
                 // 子菜单让菜单回到一屏内；当前选择在子菜单里打勾。
-                Menu("通知方法") {
+                Menu("通知方式") {
                     Button {
                         Task { await model.setNotifySplit(false) }
                     } label: {
                         if !model.notifySplit {
-                            Label("すべて通知", systemImage: "checkmark")
+                            Label("全部通知", systemImage: "checkmark")
                         } else {
-                            Text("すべて通知")
+                            Text("全部通知")
                         }
                     }
                     Button {
                         Task { await model.setNotifySplit(true) }
                     } label: {
                         if model.notifySplit {
-                            Label("振り分け通知（利益は無音）", systemImage: "checkmark")
+                            Label("分流通知（盈利无声）", systemImage: "checkmark")
                         } else {
-                            Text("振り分け通知（利益は無音）")
+                            Text("分流通知（盈利无声）")
                         }
                     }
                 }
@@ -466,7 +466,7 @@ struct MainView: View {
                         Task { await model.togglePause() }
                     } label: {
                         Label(
-                            model.alertsPaused ? "通知を再開" : "通知を一時停止",
+                            model.alertsPaused ? "恢复提醒" : "暂停提醒",
                             systemImage: model.alertsPaused ? "play.fill" : "pause.fill"
                         )
                     }
@@ -477,13 +477,13 @@ struct MainView: View {
                     Image(systemName: "bell.badge.fill")
                         .font(.system(size: 24))
                         .foregroundStyle(Color.appAccentText)
-                    Text("リマインダー")
+                    Text("提醒事项")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(Color.appAccentText)
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityHint("タップで最終価格の計算モード（円/ドル）と価格の取得元（EA/Swiss）を切り替え")
+            .accessibilityHint("点按切换最终价计算模式（日元/美元）与实时价格来源（EA/Swiss）")
 
             Spacer()
             // 右上角不放「退出」按钮（ren 21:54 要求去掉）；退出登录逻辑本身保留，
@@ -516,7 +516,7 @@ struct MainView: View {
         guard let url = URL(string: "metatrader5://") else { return }
         openURL(url) { accepted in
             if !accepted {
-                model.showToast("MetaTrader 5を開けません（未インストール）", error: true)
+                model.showToast("打不开 MetaTrader 5（未安装）", error: true)
             }
         }
     }
@@ -543,7 +543,7 @@ struct MainView: View {
                                   : Color(red: 0.9, green: 0.3, blue: 0.28))
                             .frame(width: 9, height: 9)
                             .offset(x: 22)
-                            .accessibilityLabel(model.eaOnline ? "EA オンライン" : "EA オフライン")
+                            .accessibilityLabel(model.eaOnline ? "EA 在线" : "EA 离线")
                     }
                 // 暂停按钮已从画面去掉，改到左上角「提醒事项」菜单里（ren 2026-10-28）。
             }
@@ -621,7 +621,7 @@ struct MainView: View {
             Button {
                 Task { await model.disableAllAlerts() }
             } label: {
-                Text("すべてオフ")
+                Text("取消")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
                     .glassButton(tint: Color.appButton, fallback: Color.appButton)
@@ -635,7 +635,7 @@ struct MainView: View {
             Button {
                 Task { await model.enableAllAlerts() }
             } label: {
-                Text("すべてオン")
+                Text("设定")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 40)
                     .glassButton(tint: Color.appButton, fallback: Color.appButton)
@@ -648,10 +648,10 @@ struct MainView: View {
     private var alertsPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("アラート価格")
+                Text("提醒价格")
                     .font(.headline)
                 if model.doneFlash {
-                    Text("  完了")
+                    Text("  完成")
                         .font(.caption)
                         .foregroundStyle(.primary)
                 }
@@ -663,7 +663,7 @@ struct MainView: View {
             }
 
             if model.alerts.isEmpty {
-                Text("アラートがありません")
+                Text("暂无提醒")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 16)
@@ -934,10 +934,10 @@ private struct PriceTableView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("価格シミュレーション")
+                Text("价格推演")
                     .font(.headline)
                 Spacer()
-                Button("完了") { dismiss() }
+                Button("完成") { dismiss() }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -947,12 +947,12 @@ private struct PriceTableView: View {
             // 资金两列加宽拉开间隔（原来各 100、间距只有 8，长数字
             // 显示不全），盈亏改居中、剩余资金仍右对齐。
             HStack(spacing: 8) {
-                Text("価格")
+                Text("价格")
                     .frame(width: 76, alignment: .leading)
                 Spacer(minLength: 0)
-                Text("損益")
+                Text("盈亏")
                     .frame(width: 112, alignment: .center)
-                Text("残り資金")
+                Text("剩余资金")
                     .frame(width: 112, alignment: .trailing)
             }
             .font(.caption)
@@ -992,7 +992,7 @@ private struct PriceTableView: View {
                 .foregroundStyle(isCurrent ? Color.appAccentText : Color.primary)
                 .frame(width: 76, alignment: .leading)
             if isCurrent {
-                Text("現在価格")
+                Text("现价")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(Color.appAccentText)
             }

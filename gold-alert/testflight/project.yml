@@ -46,7 +46,7 @@ targets:
         # 会用 info.properties 整份重写该 plist、不合并磁盘文件，缺了就被静默
         # 丢掉（xtool 直接用磁盘 plist，所以那边一直正常）。必须在此补全：
         # 显示名、自家 scheme 注册、跳转声明、相册权限说明、加密合规。
-        CFBundleDisplayName: リマインダー
+        CFBundleDisplayName: 提醒事项
         ITSAppUsesNonExemptEncryption: false
         LSApplicationQueriesSchemes:
           - xauusd
@@ -84,7 +84,7 @@ targets:
         CFBundleName: "$(PRODUCT_NAME)"
         CFBundlePackageType: APPL
         CFBundleInfoDictionaryVersion: "6.0"
-        CFBundleDisplayName: リマインダー
+        CFBundleDisplayName: 提醒事项
         CFBundleShortVersionString: "1.0"
         CFBundleVersion: "1"
         CFBundleIconName: AppIcon

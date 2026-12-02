@@ -20,42 +20,42 @@ struct LiquidationDetailView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("計算項目（編集可）") {
-                    editRow("残高", $balanceText)
-                    editRow("証拠金", $marginText)
-                    editRow("平均価格", $averageText)
-                    editRow("合計ロット", $lotsText)
+                Section("计算项目（可修改）") {
+                    editRow("结余", $balanceText)
+                    editRow("预付款", $marginText)
+                    editRow("平均价", $averageText)
+                    editRow("合计手数", $lotsText)
                     HStack {
                         Text("方向")
                         Spacer()
                         Picker("方向", selection: $side) {
-                            Text("買い buy").tag(PositionSide.buy)
-                            Text("売り sell").tag(PositionSide.sell)
+                            Text("买入 buy").tag(PositionSide.buy)
+                            Text("卖出 sell").tag(PositionSide.sell)
                         }
                         .pickerStyle(.segmented)
                         .frame(width: 190)
                     }
                     if liquidation.mode == .jpy {
-                        editRow("ドル円レート", $rateText)
+                        editRow("美日汇率", $rateText)
                     }
                 }
 
-                Section("計算過程") {
+                Section("计算过程") {
                     if let preview {
                         if liquidation.mode == .jpy, let availableJPY = preview.availableJPY {
-                            readRow("利用可能資金（円）", "残高 − 証拠金 × 0.2", fmt(availableJPY))
-                            readRow("利用可能資金（ドル）", "利用可能資金（円）÷ レート", fmt(preview.availableUSD))
+                            readRow("可用资金（日元）", "结余 − 预付款 × 0.2", fmt(availableJPY))
+                            readRow("可用资金（美元）", "可用资金（日元）÷ 汇率", fmt(preview.availableUSD))
                         } else {
-                            readRow("利用可能資金", "残高 − 証拠金 × 0.2", fmt(preview.availableUSD))
+                            readRow("可用资金", "结余 − 预付款 × 0.2", fmt(preview.availableUSD))
                         }
-                        readRow("許容ポイント", "利用可能資金 ÷（合計ロット × 100）", fmt(preview.affordablePoints))
+                        readRow("可承受点数", "可用资金 ÷ (合计手数 × 100)", fmt(preview.affordablePoints))
                         readRow(
-                            "最終価格",
-                            side == .buy ? "平均価格 − 許容ポイント" : "平均価格 + 許容ポイント",
+                            "最终价",
+                            side == .buy ? "平均价 − 可承受点数" : "平均价 + 可承受点数",
                             fmt(preview.liquidationPrice)
                         )
                     } else {
-                        Text("有効な残高、証拠金、平均価格、合計ロットを入力してください（円モードではレートも必要です）。")
+                        Text("请填入有效的结余、预付款、平均价与合计手数（日元模式还需汇率）。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -68,25 +68,25 @@ struct LiquidationDetailView: View {
                             .foregroundStyle(Color.appAccentText)
                             .frame(maxWidth: .infinity, alignment: .center)
                     } header: {
-                        Text("最終価格（\(liquidation.mode.rawValue)）")
+                        Text("最终价（\(liquidation.mode.rawValue)）")
                     }
                 }
 
-                Section("前回のスクリーンショット認識") {
+                Section("最近一次截图识别") {
                     Text(
                         liquidation.lastRecognitionNote.isEmpty
-                            ? "認識履歴がまだありません"
+                            ? "还没有识别记录"
                             : liquidation.lastRecognitionNote
                     )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("最終価格の計算")
+            .navigationTitle("最终价计算")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("キャンセル") { dismiss() }
+                    Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { save() }

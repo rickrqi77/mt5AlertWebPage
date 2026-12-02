@@ -139,8 +139,8 @@ struct AlertRowView: View {
     }
 
     private var armTitle: String {
-        if !item.enabled && item.triggered { return "使用済み" }
-        return item.enabled ? "オン" : "オフ"
+        if !item.enabled && item.triggered { return "已用" }
+        return item.enabled ? "提醒" : "关闭"
     }
 
     // 主/副配色（ren 2026-12-02 定）：被判为走坏的主通知
