@@ -161,7 +161,7 @@ final class YahooBrowserModel: ObservableObject {
     /// 从雅虎自家域名直出的广告拦不住，只能靠 CSS 隐藏兜底。
     private static func installAdBlockRules(on webView: WKWebView) {
         let identifier = "goldalert.adblock.v1"
-        let store = WKContentRuleListStore.default()
+        guard let store = WKContentRuleListStore.default() else { return }
         store.lookUpContentRuleList(forIdentifier: identifier) { list, _ in
             if let list {
                 attachAdBlockList(list, to: webView)
