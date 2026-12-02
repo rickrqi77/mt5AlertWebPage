@@ -282,7 +282,10 @@ final class LiquidationViewModel: ObservableObject {
         }
     }
 
-    private static func loadTradeData() -> ScreenshotTradeData? {
+    /// 读最近一次截图解析出的持仓数据。AppViewModel 保存提醒时要
+    /// 按持仓方向给每条提醒打主/副标记（classifyNotify），所以这里
+    /// 不再 private。
+    static func loadTradeData() -> ScreenshotTradeData? {
         guard let stored = UserDefaults.standard.data(forKey: tradeDataKey) else { return nil }
         return try? JSONDecoder().decode(ScreenshotTradeData.self, from: stored)
     }

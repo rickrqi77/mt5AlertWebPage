@@ -7,7 +7,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Gold Alert System"
 #property link      ""
-#property version   "1.22"
+#property version   "1.23"
 #property description "XAUUSD gold price alert EA. One request sends price and alert usage, and receives saved alerts. Telegram sent by the EA. Also executes one-shot close-all commands from the watch app (close only, never opens positions)."
 
 #include <Trade/Trade.mqh>
@@ -37,6 +37,7 @@ struct AlertState
    bool     enabled;
    int      side;        // -1 = price below alert, +1 = price above alert, 0 = unknown
    bool     valid;
+   bool     notifyMain;  // app-set main/quiet flag: true = main bot, false = quiet (profit) bot when splitting
 };
 
 AlertState g_alerts[MAX_ALERTS];
@@ -52,7 +53,6 @@ datetime   g_lastSyncLocal  = 0;
 datetime   g_lastErrorLog   = 0;
 bool       g_filePaused     = false;
 bool       g_notifySplit    = true;    // App setting (via server): true = split bots, false = main bot for all alerts
-double     g_basePrice      = 0.0;     // 设定价: the price when the alerts were last saved in the app (via server); split compares alert price against it
 int        g_syncSeconds    = 0;
 long       g_lastCmdId      = 0;   // Last executed close_all command id (persisted via terminal global variables)
 
@@ -68,7 +68,7 @@ string EscapeJson(const string s);
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   Print(LOG_PREFIX, "EA initialized v1.22");
+   Print(LOG_PREFIX, "EA initialized v1.23");
    if(InpEnableTelegram && StringLen(InpTelegramBotToken) > 0 && StringLen(InpTelegramChatId) > 0)
       Print(LOG_PREFIX, "Telegram: on (direct, not via Cloudflare)");
    else
@@ -225,6 +225,7 @@ void ResetAlerts()
       g_alerts[i].enabled = false;
       g_alerts[i].side = 0;
       g_alerts[i].valid = false;
+      g_alerts[i].notifyMain = true;
    }
 }
 
@@ -385,48 +386,33 @@ void NotifyTrigger(const int alertId, const double price, const double triggerPr
    // 里 Telegram 排在上报后面，白白被 Cloudflare 一趟来回（数百 ms）堵住。
    // SendTrigger 本身是 2026-11-16 补上的（此前漏调，触发只弹窗 +
    // Telegram、服务器无从标记）。
-   SendTelegram(msg, TriggerUsesProfitBot(triggerPrice));
+   SendTelegram(msg, TriggerUsesProfitBot(alertId));
    if(HasCloudApi())
       SendTrigger(alertId, price, triggerPrice, direction);
 }
 
-// 触发分流（ren 2026-12-02 定，晚间改版）：通知分两种——「价格
-// 进一步走坏」的走主机器人（Telegram 里保持有声音，手机震动＋
-// 手表提醒）；走好的走第二个机器人（Telegram 里把那个对话的
-// 声音设为「无」，只亮屏不震动）。判定不再看浮动盈亏，改看
-// 「提醒价 vs 设定价」：设定价 = app 保存这批提醒时当时的当前
-// 价（保存时随提醒一起经服务器下发，见 g_basePrice）。持仓方向
-// 取触发当下全部持仓的净手数方向：sell 时提醒价比设定价高 =
-// 走坏 = 主通知（低或相等 = 副）；buy 时反之（提醒价比设定价
-// 低 = 走坏 = 主通知）。没有持仓/多空抵消、还没收到设定价、
-// 或没填第二个机器人 token 时，都走主机器人（保持原行为）。
-bool TriggerUsesProfitBot(const double alertPrice)
+// 触发分流（ren 2026-12-02 定，最终版）：主/副在 app 设定提醒
+// 时就分好类、随每条提醒下发（notifyMain，见 AlertState）：
+// app 按保存当下的现价与持仓方向判定——价格进一步走坏的一侧
+// 是主通知（走主机器人，Telegram 里保持有声音，手机震动＋手
+// 表提醒），走好的一侧是副通知（走第二个机器人，Telegram 里
+// 把那个对话的声音设为「无」，只亮屏不震动）。EA 只照标记
+// 发，不再自己算。但先看通知方式（g_notifySplit，同样是 app
+// 设置）：全部通知时不分流，主副标记一概不管、全部走主机器
+// 人（ren 2026-12-02 特别叮嘱）。没填第二个机器人 token、或
+// 找不到这条提醒的标记时，也都走主机器人（不漏响）。
+bool TriggerUsesProfitBot(const int alertId)
 {
-   // App 通知方式为「全部通知」时不分流，一律走主机器人。
    if(!g_notifySplit)
       return false;
    if(StringLen(InpTelegramProfitBotToken) < 10)
       return false;
-   if(g_basePrice <= 0.0)
-      return false;
-   double buyLots = 0.0, sellLots = 0.0;
-   int total = PositionsTotal();
-   for(int i = 0; i < total; i++)
+   for(int i = 0; i < g_alertCount; i++)
    {
-      if(PositionGetTicket(i) == 0)
-         continue;
-      double lots = PositionGetDouble(POSITION_VOLUME);
-      long   type = PositionGetInteger(POSITION_TYPE);
-      if(type == POSITION_TYPE_BUY)
-         buyLots += lots;
-      else if(type == POSITION_TYPE_SELL)
-         sellLots += lots;
+      if(g_alerts[i].valid && g_alerts[i].id == alertId)
+         return !g_alerts[i].notifyMain;
    }
-   if(buyLots == sellLots)
-      return false;
-   if(sellLots > buyLots)
-      return alertPrice <= g_basePrice;
-   return alertPrice >= g_basePrice;
+   return false;
 }
 
 void SendTelegram(const string text, const bool useProfitBot)
@@ -641,16 +627,6 @@ bool SyncOnce(const double bid, const double ask, const double currentPrice)
    // close_all_id, so a mode-only change is picked up at once.
    g_notifySplit = JsonGetBool(resp, "notify_split", true);
 
-   // 设定价 (app 保存提醒时当时的当前价，随配置下发)：分流判定
-   // 比较提醒价与它。只在有正值且变了时更新并记一行日志，方便
-   // 核对 app 那边到底传了多少。
-   double newBasePrice = JsonGetDouble(resp, "base_price", 0.0);
-   if(newBasePrice > 0.0 && MathAbs(newBasePrice - g_basePrice) > 0.0001)
-   {
-      g_basePrice = newBasePrice;
-      Print(LOG_PREFIX, "Base price (alerts set at): ", DoubleToString(g_basePrice, 2));
-   }
-
    if(version == g_configVersion && g_alertCount >= 0 && g_configVersion >= 0)
       return true;
 
@@ -674,6 +650,7 @@ bool SyncOnce(const double bid, const double ask, const double currentPrice)
       newAlerts[i].enabled = false;
       newAlerts[i].side = 0;
       newAlerts[i].valid = false;
+      newAlerts[i].notifyMain = true;
    }
 
    int pos = StringFind(resp, "\"alerts\"");
@@ -705,6 +682,7 @@ bool SyncOnce(const double bid, const double ask, const double currentPrice)
       int id = JsonGetInt(obj, "id", 0);
       double price = JsonGetDouble(obj, "price", 0.0);
       bool enabled = JsonGetBool(obj, "enabled", true);
+      bool notifyMain = JsonGetBool(obj, "notify_main", true);
 
       if(id > 0 && price > 0.0)
       {
@@ -712,6 +690,7 @@ bool SyncOnce(const double bid, const double ask, const double currentPrice)
          newAlerts[newCount].price = price;
          newAlerts[newCount].enabled = enabled;
          newAlerts[newCount].valid = true;
+         newAlerts[newCount].notifyMain = notifyMain;
          newAlerts[newCount].side = 0;
 
          // Preserve side if same id+price existed

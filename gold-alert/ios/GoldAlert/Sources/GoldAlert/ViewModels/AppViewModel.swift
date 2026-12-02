@@ -304,7 +304,7 @@ final class AppViewModel: ObservableObject {
             return
         }
 
-        let grid = Self.buildGrid(centerPrice: price, step: value)
+        let grid = classifyNotify(Self.buildGrid(centerPrice: price, step: value), currentPrice: price)
 
         // 第一步：立刻刷新画面——新网格当场显示，不等网络、不等下一次价格更新。
         alerts = grid
@@ -318,8 +318,7 @@ final class AppViewModel: ObservableObject {
                 baseURL: baseURL,
                 token: token,
                 alerts: grid,
-                step: value,
-                basePrice: price
+                step: value
             )
             // 推送完成：服务器回显与画面网格内容一致时保留画面这份、不再整表替换，
             // 避免推送后画面无谓地再重建一次；不一致时才以服务器回显为准。
@@ -393,7 +392,7 @@ final class AppViewModel: ObservableObject {
             return (false, "手机上还没有价格")
         }
 
-        let grid = Self.buildGrid(centerPrice: price, step: newStep, perSide: side)
+        let grid = classifyNotify(Self.buildGrid(centerPrice: price, step: newStep, perSide: side), currentPrice: price)
         alerts = grid
         persistState()
 
@@ -404,8 +403,7 @@ final class AppViewModel: ObservableObject {
                 baseURL: baseURL,
                 token: token,
                 alerts: grid,
-                step: newStep,
-                basePrice: price
+                step: newStep
             )
             let echoed = (data.alerts ?? []).map { $0.asItem() }
             if !echoed.isEmpty, Self.alertsFingerprint(echoed) != Self.alertsFingerprint(grid) {
@@ -452,6 +450,30 @@ final class AppViewModel: ObservableObject {
             }
     }
 
+    /// 给一批提醒打主/副通知标记（ren 2026-12-02 定，app 设定时
+    /// 分类）：按保存当下的现价与持仓方向（最近一次截图解析出的
+    /// 方向）逐条判定——sell 时提醒价高于现价 = 价格进一步走坏 =
+    /// 主通知，低于现价 = 副通知；buy 时反之（低于现价 = 走坏 =
+    /// 主通知）。没有持仓数据、或现价还没有时，一律主通知（宁可
+    /// 多响不漏）。标记随提醒存服务器、下发 EA；EA 触发时还要看
+    /// 通知方式：分流通知才照标记分主/副，全部通知时主副都走主
+    /// 机器人（ren 2026-12-02 特别叮嘱）。
+    private func classifyNotify(_ items: [AlertItem], currentPrice: Double) -> [AlertItem] {
+        let side = LiquidationViewModel.loadTradeData()?.side
+        return items.map { item in
+            var item = item
+            guard let side, let p = item.priceValue, currentPrice > 0 else {
+                item.notifyMain = true
+                return item
+            }
+            switch side {
+            case .sell: item.notifyMain = p > currentPrice
+            case .buy: item.notifyMain = p < currentPrice
+            }
+            return item
+        }
+    }
+
     func saveAlerts() async {
         for item in alerts {
             guard let p = item.priceValue, p > 0 else {
@@ -469,9 +491,8 @@ final class AppViewModel: ObservableObject {
             let data = try await CloudflareClient.shared.saveAlerts(
                 baseURL: baseURL,
                 token: token,
-                alerts: alerts,
-                step: step,
-                basePrice: displayPrice
+                alerts: classifyNotify(alerts, currentPrice: displayPrice),
+                step: step
             )
             alerts = (data.alerts ?? []).map { $0.asItem() }
             alertsDirty = false

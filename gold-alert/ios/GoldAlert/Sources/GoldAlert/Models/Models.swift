@@ -19,6 +19,12 @@ struct AlertItem: Identifiable, Equatable, Hashable, Sendable, Codable {
     var priceText: String
     var enabled: Bool
     var triggered: Bool
+    /// 主/副通知标记（ren 2026-12-02 定，app 设定时分类）：true =
+    /// 主通知（走主机器人、有声），false = 副通知（通知方式为分流
+    /// 时走无声的副机器人）。保存时按当下现价与持仓方向逐条判定
+    /// （见 AppViewModel.classifyNotify），随提醒存服务器下发 EA；
+    /// 服务器回显时原样带回。旧缓存没有这一项时默认主通知。
+    var notifyMain: Bool = true
 
     var priceValue: Double? {
         Double(priceText.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -87,13 +93,15 @@ struct AlertDTO: Decodable, Sendable {
     var price: Double
     var enabled: BoolOrInt?
     var triggered: BoolOrInt?
+    var notify_main: BoolOrInt?
 
     func asItem() -> AlertItem {
         AlertItem(
             id: id,
             priceText: Self.format(price),
             enabled: enabled?.boolValue ?? true,
-            triggered: triggered?.boolValue ?? false
+            triggered: triggered?.boolValue ?? false,
+            notifyMain: notify_main?.boolValue ?? true
         )
     }
 
