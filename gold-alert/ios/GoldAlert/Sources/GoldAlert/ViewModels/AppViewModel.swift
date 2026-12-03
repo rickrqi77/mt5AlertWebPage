@@ -612,16 +612,22 @@ final class AppViewModel: ObservableObject {
 
     func toggleArm(at index: Int) {
         guard alerts.indices.contains(index) else { return }
-        alerts[index].enabled.toggle()
-        if alerts[index].enabled {
-            alerts[index].triggered = false
+        var item = alerts[index]
+        item.enabled.toggle()
+        if item.enabled {
+            item.triggered = false
             // 未选中→选中（开启）这一刻，按当前价格把这一条的
             // 主/副重新判定一次（ren 2026-12-03 定）：按钮颜色
             // 读的就是这个标记、会立刻跟着变；分流标记随提醒
             // 一起保存、下发 EA。用与整表保存相同的分类规则
             // （classifyNotify），无持仓数据/无现价时默认主。
-            alerts[index] = classifyNotify([alerts[index]], currentPrice: displayPrice)[0]
+            // 先在副本上把开关、已用、主/副都定好，最后一次性
+            // 写回（ren 2026-12-03 续定）：分步改会先以旧标记
+            // 渲染一帧（旧标记多为主=红），出现「先变红、再变成
+            // 最终色」的两段闪变；一次性写回只有最终状态一帧。
+            item = classifyNotify([item], currentPrice: displayPrice)[0]
         }
+        alerts[index] = item
         alertsDirty = true
     }
 
