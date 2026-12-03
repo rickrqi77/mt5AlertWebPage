@@ -975,9 +975,18 @@ private struct PriceTableView: View {
                         }
                     }
                 }
+                // 定位三保险（ren 2026-12-03 两报「打开没定位到
+                // 现价」后定）：①defaultScrollPosition 让列表第一
+                // 帧就停在现价行（系统级初始定位，不靠事后滚动）；
+                // ②打开即滚一次；③弹层动画落定后（0.4 秒）再校正
+                // 一次——弹层高度动画期间视口在变，早滚的居中会偏。
+                .defaultScrollPosition(ScrollPosition(id: anchor, anchor: .center))
                 .onAppear {
-                    // 打开就停在现价行（居中），上下滑看各档。
                     DispatchQueue.main.async {
+                        proxy.scrollTo(anchor, anchor: .center)
+                    }
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
                         proxy.scrollTo(anchor, anchor: .center)
                     }
                 }
