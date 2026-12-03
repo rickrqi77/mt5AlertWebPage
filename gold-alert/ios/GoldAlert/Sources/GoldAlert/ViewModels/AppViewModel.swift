@@ -491,6 +491,14 @@ final class AppViewModel: ObservableObject {
     /// 识别后自动重分类与「通知方式切到分流时按现价重设颜色」
     /// （ren 2026-12-03 续定）共用这一份。
     private func reclassifyCore() async {
+        // 先拉一次服务器最新状态再分类、保存（2026-12-03 修）：
+        // 本地列表可能还不知道某条提醒刚被 EA 触发过，拿旧列表
+        // 整表静默存回去会把已用提醒复活——实证：3651 在 14:04
+        // 触发并标记已用，14:05 一次静默保存把它复活，14:06
+        // 同一条又重复通知了一次。refreshCloudState 在有未保存
+        // 修改（alertsDirty）时不会覆盖本地、而那种情况下下面
+        // 本来就不写服务器，所以先刷新对两条路都安全。
+        await refreshCloudState()
         guard !alerts.isEmpty, displayPrice > 0 else { return }
         let updated = classifyNotify(alerts, currentPrice: displayPrice)
         guard zip(updated, alerts).contains(where: { $0.notifyMain != $1.notifyMain }) else { return }
