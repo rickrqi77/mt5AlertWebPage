@@ -907,9 +907,6 @@ private struct PriceTableView: View {
     let step: Double
     @ObservedObject var liquidation: LiquidationViewModel
     @Environment(\.dismiss) private var dismiss
-    /// 推演表打开时的滚动目标行（现价行）：scrollPosition 绑定，
-    /// 打开时设为锚点价、由系统在布局时直接摆位。
-    @State private var scrollTarget: Double?
 
     /// 档位价格（从高到低）：锚点上方 70 档、锚点本身、锚点下方
     /// 逐档到价格 ≤0 为止（最多 70 档）。每一侧单独向外走：推演到
@@ -965,34 +962,16 @@ private struct PriceTableView: View {
 
             Divider()
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    // 必须用普通 VStack（全量排版）：LazyVStack 里
-                    // 远处的行还没生成，打开时 scrollTo 找不到现价
-                    // 行、只能停在顶部（ren 2026-12-03 实报）。一百
-                    // 多行静态文本全量排版没有性能问题。
-                    VStack(spacing: 0) {
-                        ForEach(prices, id: \.self) { price in
-                            row(price: price)
-                                .id(price)
-                        }
-                    }
-                }
-                // 定位三保险（ren 2026-12-03 两报「打开没定位到
-                // 现价」后定）：①scrollPosition 绑定在打开时直接
-                // 指定现价行为目标行（声明式定位，第一帧布局时
-                // 就由系统摆位）；②ScrollViewReader 打开即滚一次；
-                // ③弹层动画落定后（0.4 秒）再校正一次——弹层高度
-                // 动画期间视口在变，早滚的居中会偏。
-                .scrollPosition(id: $scrollTarget, anchor: .center)
-                .onAppear {
-                    scrollTarget = anchor
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(anchor, anchor: .center)
-                    }
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(400))
-                        proxy.scrollTo(anchor, anchor: .center)
+            // 定位走底层 UIScrollView 算偏移量（ren 2026-12-03
+            // 定，构建 87/88 两次实测 scrollTo/scrollPosition 在
+            // 弹层里都停不到现价行）：行高固定 44、现价行序号
+            // 确定，直接算出让现价行居中的 contentOffset 设进
+            // 去。内容仍是全量 VStack（一百多行静态文本，全量
+            // 排版才能量到完整内容高度）。
+            AnchorScrollView(anchorIndex: prices.firstIndex(of: anchor) ?? 0, rowHeight: 44) {
+                VStack(spacing: 0) {
+                    ForEach(prices, id: \.self) { price in
+                        row(price: price)
                     }
                 }
             }
@@ -1089,5 +1068,87 @@ private struct PriceTableView: View {
         if value < balance { return Color(red: 0.9, green: 0.4, blue: 0.35) }
         if value > balance { return Color(uiColor: .systemBlue) }
         return .primary
+    }
+}
+
+/// 推演表专用滚动容器：把整列行（SwiftUI 内容）装进 UIScrollView，
+/// 打开时按「现价行序号 × 行高」算出让现价行居中的 contentOffset
+/// 直接设进去。SwiftUI 的 scrollTo / scrollPosition 在弹层呈现
+/// 动画期间会被系统的滚动跟踪覆盖（构建 87、88 两次真机实测都
+/// 停在顶部），算偏移量没有这个竞态。定位只在呈现初期（首次
+/// 有效布局后的 1.5 秒内、且用户还没开始拖动前）随每次布局
+/// 校正——弹层动画中视口高度在变，落定那一帧自然摆正；之后
+/// 永不再动，用户滚动与数据刷新都不受影响。
+private struct AnchorScrollView<Content: View>: UIViewRepresentable {
+    let anchorIndex: Int
+    let rowHeight: CGFloat
+    @ViewBuilder var content: Content
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> PositioningScrollView {
+        let scroll = PositioningScrollView()
+        scroll.backgroundColor = .clear
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.delegate = context.coordinator
+        let host = UIHostingController(rootView: content)
+        host.view.backgroundColor = .clear
+        scroll.addSubview(host.view)
+        context.coordinator.host = host
+        let coordinator = context.coordinator
+        let index = anchorIndex
+        let height = rowHeight
+        scroll.onLayout = { [weak scroll] in
+            guard let scroll else { return }
+            coordinator.layout(scroll, anchorIndex: index, rowHeight: height)
+        }
+        return scroll
+    }
+
+    func updateUIView(_ scroll: PositioningScrollView, context: Context) {
+        context.coordinator.host?.rootView = content
+        context.coordinator.layout(scroll, anchorIndex: anchorIndex, rowHeight: rowHeight)
+    }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        var host: UIHostingController<Content>?
+        private var deadline: Date?
+        private var userDragged = false
+
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            userDragged = true
+        }
+
+        func layout(_ scroll: UIScrollView, anchorIndex: Int, rowHeight: CGFloat) {
+            guard let host else { return }
+            let width = scroll.bounds.width
+            let viewport = scroll.bounds.height
+            guard width > 0, viewport > 0 else { return }
+            let fitting = host.view.sizeThatFits(
+                CGSize(width: width, height: .greatestFiniteMagnitude))
+            let contentHeight = max(fitting.height, 1)
+            host.view.frame = CGRect(x: 0, y: 0, width: width, height: contentHeight)
+            scroll.contentSize = CGSize(width: width, height: contentHeight)
+            if deadline == nil {
+                deadline = Date().addingTimeInterval(1.5)
+            }
+            guard !userDragged, let deadline, Date() <= deadline else { return }
+            let target = CGFloat(anchorIndex) * rowHeight - (viewport - rowHeight) / 2
+            let maxOffset = max(0, contentHeight - viewport)
+            scroll.contentOffset = CGPoint(x: 0, y: min(max(target, 0), maxOffset))
+        }
+    }
+}
+
+/// layoutSubviews 时回调 onLayout 的 UIScrollView：弹层动画期间
+/// bounds 每变一次就回调一次，保证落定帧能校正定位。
+private final class PositioningScrollView: UIScrollView {
+    var onLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
     }
 }
