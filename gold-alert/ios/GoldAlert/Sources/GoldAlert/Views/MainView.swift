@@ -907,6 +907,9 @@ private struct PriceTableView: View {
     let step: Double
     @ObservedObject var liquidation: LiquidationViewModel
     @Environment(\.dismiss) private var dismiss
+    /// 推演表打开时的滚动目标行（现价行）：scrollPosition 绑定，
+    /// 打开时设为锚点价、由系统在布局时直接摆位。
+    @State private var scrollTarget: Double?
 
     /// 档位价格（从高到低）：锚点上方 70 档、锚点本身、锚点下方
     /// 逐档到价格 ≤0 为止（最多 70 档）。每一侧单独向外走：推演到
@@ -976,12 +979,14 @@ private struct PriceTableView: View {
                     }
                 }
                 // 定位三保险（ren 2026-12-03 两报「打开没定位到
-                // 现价」后定）：①defaultScrollPosition 让列表第一
-                // 帧就停在现价行（系统级初始定位，不靠事后滚动）；
-                // ②打开即滚一次；③弹层动画落定后（0.4 秒）再校正
-                // 一次——弹层高度动画期间视口在变，早滚的居中会偏。
-                .defaultScrollPosition(ScrollPosition(id: anchor, anchor: .center))
+                // 现价」后定）：①scrollPosition 绑定在打开时直接
+                // 指定现价行为目标行（声明式定位，第一帧布局时
+                // 就由系统摆位）；②ScrollViewReader 打开即滚一次；
+                // ③弹层动画落定后（0.4 秒）再校正一次——弹层高度
+                // 动画期间视口在变，早滚的居中会偏。
+                .scrollPosition(id: $scrollTarget, anchor: .center)
                 .onAppear {
+                    scrollTarget = anchor
                     DispatchQueue.main.async {
                         proxy.scrollTo(anchor, anchor: .center)
                     }
