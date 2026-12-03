@@ -964,7 +964,11 @@ private struct PriceTableView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 0) {
+                    // 必须用普通 VStack（全量排版）：LazyVStack 里
+                    // 远处的行还没生成，打开时 scrollTo 找不到现价
+                    // 行、只能停在顶部（ren 2026-12-03 实报）。一百
+                    // 多行静态文本全量排版没有性能问题。
+                    VStack(spacing: 0) {
                         ForEach(prices, id: \.self) { price in
                             row(price: price)
                                 .id(price)
