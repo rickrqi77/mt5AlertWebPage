@@ -615,6 +615,12 @@ final class AppViewModel: ObservableObject {
         alerts[index].enabled.toggle()
         if alerts[index].enabled {
             alerts[index].triggered = false
+            // 未选中→选中（开启）这一刻，按当前价格把这一条的
+            // 主/副重新判定一次（ren 2026-12-03 定）：按钮颜色
+            // 读的就是这个标记、会立刻跟着变；分流标记随提醒
+            // 一起保存、下发 EA。用与整表保存相同的分类规则
+            // （classifyNotify），无持仓数据/无现价时默认主。
+            alerts[index] = classifyNotify([alerts[index]], currentPrice: displayPrice)[0]
         }
         alertsDirty = true
     }
