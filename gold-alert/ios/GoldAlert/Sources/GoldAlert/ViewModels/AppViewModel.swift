@@ -558,7 +558,11 @@ final class AppViewModel: ObservableObject {
             showToast(priceSource == .ea ? "还没有 EA 价格" : "还没有 Swiss 价格", error: true)
             return nil
         }
-        return Self.buildGrid(centerPrice: price, step: step)
+        // 返回前先按同一定价把主/副算好（ren 2026-12-03 定）：
+        // 「全设定」把网格一次性写回画面，若标记还是 buildGrid
+        // 的默认全主，会先整表变红、等保存时分类完再一部分变
+        // 蓝——先算好再显示，只呈现最终颜色一帧。
+        return classifyNotify(Self.buildGrid(centerPrice: price, step: step), currentPrice: price)
     }
 
     /// 「全设定」：先按现价与间隔重新计算全部通知，再按网格默认状态设定
