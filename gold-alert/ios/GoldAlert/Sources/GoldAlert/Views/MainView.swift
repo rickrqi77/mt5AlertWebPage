@@ -689,7 +689,8 @@ struct MainView: View {
                                     pnlInteger: liquidation.mode == .jpy,
                                     showsTopDivider: pair.index == 0,
                                     onPriceChange: { model.updatePrice(at: pair.index, text: $0) },
-                                    onToggleArm: { model.toggleArm(at: pair.index) }
+                                    onToggleArm: { model.toggleArm(at: pair.index) },
+                                    splitColoring: model.notifySplit
                                 )
                                 // 行身份只能用 rowKey，绝不能用 .id(index) 按位置认行：
                                 // 按位置认行时视图被复用到新设定同行号上，是新旧混合的来源。

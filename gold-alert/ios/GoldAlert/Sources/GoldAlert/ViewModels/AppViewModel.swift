@@ -482,7 +482,16 @@ final class AppViewModel: ObservableObject {
     /// 变了就静默保存（不弹提示）；本地有未保存修改时只改内存
     /// 里的标记（颜色先对），等手动保存时一并落盘。
     func reclassifyAlertsAfterRecognition() async {
-        guard !busy, !alerts.isEmpty, displayPrice > 0 else { return }
+        guard !busy else { return }
+        await reclassifyCore()
+    }
+
+    /// 重分类本体：按最新方向＋当前现价重算全部提醒的主/副
+    /// 标记，整表算好后一次性写回（颜色一步到位，不逐行闪）。
+    /// 识别后自动重分类与「通知方式切到分流时按现价重设颜色」
+    /// （ren 2026-12-03 续定）共用这一份。
+    private func reclassifyCore() async {
+        guard !alerts.isEmpty, displayPrice > 0 else { return }
         let updated = classifyNotify(alerts, currentPrice: displayPrice)
         guard zip(updated, alerts).contains(where: { $0.notifyMain != $1.notifyMain }) else { return }
         alerts = updated
@@ -593,7 +602,10 @@ final class AppViewModel: ObservableObject {
     }
 
     /// 切换通知方式（全部通知 ⇄ 分流通知）：写服务器 settings，
-    /// EA 下一次同步（约 3 秒）就按新方式发。
+    /// EA 下一次同步（约 3 秒）就按新方式发。颜色联动（ren
+    /// 2026-12-03 定）：切到全部通知时按钮一律素玻璃（行视图按
+    /// notifySplit 渲染，不动标记）；切到分流时按当前价格把
+    /// 全部提醒的主/副重算一遍、整表一次性写回显示颜色。
     func setNotifySplit(_ split: Bool) async {
         guard split != notifySplit else { return }
         busy = true
@@ -605,6 +617,9 @@ final class AppViewModel: ObservableObject {
                 split: split
             )
             notifySplit = data.notify_split ?? split
+            if notifySplit {
+                await reclassifyCore()
+            }
         } catch {
             showToast(error.localizedDescription, error: true)
         }

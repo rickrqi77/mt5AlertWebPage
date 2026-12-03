@@ -27,6 +27,10 @@ struct AlertRowView: View {
     var showsTopDivider: Bool = false
     let onPriceChange: (String) -> Void
     let onToggleArm: () -> Void
+    /// 当前通知方式是否为「分流通知」：只有分流时按钮才按主/副
+    /// 分色；「全部通知」时主/副对发送没有区别，按钮一律素玻璃
+    /// （ren 2026-12-03 定）。
+    var splitColoring: Bool = true
 
     // 注意：价格不设 @State 草稿。草稿是历次「新旧混合」的根源——行视图按位置
     // 复用时草稿残留上一份设定同位置的价格（2026-10-27 21:35 截图实证：第 5 行起
@@ -85,6 +89,7 @@ struct AlertRowView: View {
                 .frame(minWidth: 74)
                 .glassButton(tint: armTint, fallback: armColor)
                 .foregroundStyle(armForeground)
+                .animation(.easeInOut(duration: 0.3), value: armColorKey)
         }
         // 行高由 MainView 按面板高度算好传入（面板正好 8 行，ren
         // 2026-11-29）：HStack 默认垂直居中，价格、序号、按钮、两数列
@@ -143,13 +148,13 @@ struct AlertRowView: View {
         return item.enabled ? "提醒" : "关闭"
     }
 
-    // 主/副配色（ren 2026-12-02 定、2026-12-03 改定关闭态）：
-    // 开着时按主/副分色——主通知（走坏侧）红、副通知蓝。关掉
-    // （含已用）一律回到没点过时的素色，不留任何红/蓝残色
-    // （2026-12-03 ren 定：原先主通知关掉后还带淡红，改掉；
-    // 是主是副只在开着时用颜色区分）。
+    // 主/副配色（ren 2026-12-02 定、2026-12-03 两次改定）：
+    // 只在「分流通知」方式下、且按钮开着时才按主/副分色——
+    // 主通知（走坏侧）红、副通知蓝。关掉（含已用）一律素色、
+    // 不留残色；「全部通知」方式下所有按钮一律素玻璃（主/副
+    // 对发送没有区别，再分色只会误导）。
     private var armColor: Color {
-        if item.enabled {
+        if item.enabled && splitColoring {
             return item.notifyMain ? Color(uiColor: .systemRed) : Color.appButton
         }
         if item.triggered {
@@ -158,13 +163,20 @@ struct AlertRowView: View {
         return Color.primary.opacity(0.12)
     }
 
-    /// 玻璃染色：只在开着时按主/副染红/蓝玻璃；关闭/已用一律
-    /// 素玻璃（低版本回退填充用 armColor，见 glassButton）。
+    /// 玻璃染色：与 armColor 同口径，只在分流＋开着时染红/蓝，
+    /// 其余一律素玻璃（低版本回退填充用 armColor，见 glassButton）。
     private var armTint: Color? {
-        if item.enabled {
+        if item.enabled && splitColoring {
             return item.notifyMain ? Color(uiColor: .systemRed) : Color.appButton
         }
         return nil
+    }
+
+    /// 颜色动画键（ren 2026-12-03 定：颜色变化加动态变色
+    /// 效果）：开关、已用、主/副、通知方式任一变化，按钮颜色
+    /// 都以 0.3 秒渐变到新色，不硬切。
+    private var armColorKey: String {
+        "\(item.enabled)-\(item.triggered)-\(item.notifyMain)-\(splitColoring)"
     }
 
     /// 按钮文字色：绿色「提醒」底上用白字；灰底（关闭/已用）随外观用主色/次色，
