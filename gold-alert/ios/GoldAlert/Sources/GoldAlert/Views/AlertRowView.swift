@@ -27,8 +27,8 @@ struct AlertRowView: View {
     var showsTopDivider: Bool = false
     let onPriceChange: (String) -> Void
     let onToggleArm: () -> Void
-    /// 当前通知方式是否为「分流通知」：只有分流时按钮才按主/副
-    /// 分色；「全部通知」时主/副对发送没有区别，按钮一律素玻璃
+    /// 当前通知方式是否为「分流通知」：分流时开着的按钮按
+    /// 主/副分红/蓝；「全部通知」时开着的按钮统一蓝绿色
     /// （ren 2026-12-03 定）。
     var splitColoring: Bool = true
 
@@ -148,14 +148,20 @@ struct AlertRowView: View {
         return item.enabled ? "提醒" : "关闭"
     }
 
-    // 主/副配色（ren 2026-12-02 定、2026-12-03 两次改定）：
-    // 只在「分流通知」方式下、且按钮开着时才按主/副分色——
-    // 主通知（走坏侧）红、副通知蓝。关掉（含已用）一律素色、
-    // 不留残色；「全部通知」方式下所有按钮一律素玻璃（主/副
-    // 对发送没有区别，再分色只会误导）。
+    /// 「全部通知」方式下开着的按钮的统一色：蓝绿色（ren
+    /// 2026-12-03 续定，取代同日早先「全部通知一律素玻璃」）。
+    private static let allModeColor = Color(red: 0.30, green: 0.85, blue: 0.72)
+
+    // 主/副配色（ren 2026-12-02 定、2026-12-03 多次改定）：
+    // 颜色只出现在开着的按钮上——「分流通知」时按主/副分色
+    // （主通知走坏侧红、副通知蓝）；「全部通知」时不分主副、
+    // 统一蓝绿色。关掉（含已用）一律素色、不留残色。
     private var armColor: Color {
-        if item.enabled && splitColoring {
-            return item.notifyMain ? Color(uiColor: .systemRed) : Color.appButton
+        if item.enabled {
+            if splitColoring {
+                return item.notifyMain ? Color(uiColor: .systemRed) : Color.appButton
+            }
+            return Self.allModeColor
         }
         if item.triggered {
             return Color.primary.opacity(0.18)
@@ -163,11 +169,15 @@ struct AlertRowView: View {
         return Color.primary.opacity(0.12)
     }
 
-    /// 玻璃染色：与 armColor 同口径，只在分流＋开着时染红/蓝，
-    /// 其余一律素玻璃（低版本回退填充用 armColor，见 glassButton）。
+    /// 玻璃染色：与 armColor 同口径——开着时分流染红/蓝、
+    /// 全部通知染蓝绿色；关闭/已用一律素玻璃（低版本回退填充
+    /// 用 armColor，见 glassButton）。
     private var armTint: Color? {
-        if item.enabled && splitColoring {
-            return item.notifyMain ? Color(uiColor: .systemRed) : Color.appButton
+        if item.enabled {
+            if splitColoring {
+                return item.notifyMain ? Color(uiColor: .systemRed) : Color.appButton
+            }
+            return Self.allModeColor
         }
         return nil
     }
@@ -179,10 +189,12 @@ struct AlertRowView: View {
         "\(item.enabled)-\(item.triggered)-\(item.notifyMain)-\(splitColoring)"
     }
 
-    /// 按钮文字色：绿色「提醒」底上用白字；灰底（关闭/已用）随外观用主色/次色，
-    /// 保证浅色模式下也看得清。
+    /// 按钮文字色：红/蓝底上用白字；蓝绿色底是浅色、用深字
+    /// 才看得清；灰底（关闭/已用）随外观用主色/次色。
     private var armForeground: Color {
-        if item.enabled { return .white }
+        if item.enabled {
+            return splitColoring ? .white : Color.black.opacity(0.85)
+        }
         if item.triggered { return .secondary }
         return .primary
     }
