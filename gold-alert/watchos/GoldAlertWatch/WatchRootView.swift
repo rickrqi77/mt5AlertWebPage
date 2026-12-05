@@ -32,10 +32,10 @@ struct WatchRootView: View {
         }
         .tabViewStyle(.page)
         .onAppear {
-            // 打开先直接取一次 Swiss 价刷新显示，不等循环节拍
-            // （ren 2026-11-19 要求，手机/手表同口径）；循环本身
-            // 也是先取后等，这里再直调一次保底激活瞬间不被推迟。
-            Task { await model.refreshPrice() }
+            // 打开第一时间并行抢价（向手机要 + 自己直连，谁先到
+            // 用谁，ren 2026-12-06 定），不等循环节拍；循环本身
+            // 也是先取后等。
+            model.refreshOnOpen()
             model.startAutoRefresh()
         }
         .onDisappear { model.stopAutoRefresh() }
@@ -47,7 +47,7 @@ struct WatchRootView: View {
         // 被打回首页（2026-11-20 报），故改定只在真正退后台时回。
         .onChange(of: scenePhase) { phase in
             if phase == .active {
-                Task { await model.refreshPrice() }
+                model.refreshOnOpen()
                 model.startAutoRefresh()
             } else if phase == .background {
                 model.stopAutoRefresh()
@@ -87,19 +87,18 @@ struct WatchRootView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                // 价格行：中间显价格（失败时显「失败」），左右各一块
-                // 透明热区，点按强制直连手动刷一次（ren 2026-12-05
-                // 定）。右下角原有双击跳平仓页的热区与右侧热区部分
-                // 重叠，右侧单击会等双击判定窗口过后才触发，属预期。
-                HStack(spacing: 0) {
-                    manualRefreshZone
-                    Text(priceLabel)
-                        .font(.system(size: 20, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                    manualRefreshZone
-                }
-                .padding(.bottom, 1)
+                // 价格行：点价格数字本身强制直连手动刷一次（ren
+                // 2026-12-06 改定，取代昨晚的左右热区）；文字上下
+                // 左右留一点可点边距，戴表手指粗也点得中。
+                Text(priceLabel)
+                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.manualRefreshPrice() }
+                    .padding(.bottom, 1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -121,18 +120,13 @@ struct WatchRootView: View {
         return String(format: "%02d", Int(model.swissPrice) % 100)
     }
 
-    /// 价格位置的实际显示：最近一次直连取价失败/超时显「失败」
-    /// （ren 2026-12-05 定），其余时候显价格末两位。
+    /// 价格位置的实际显示：最近一次直连取价失败/超时、且当下
+    /// 没有取价正在进行时显「失败」（ren 2026-12-05 定、12-06
+    /// 补：取价途中先显 -- 或旧价，别一开屏就摆失败），其余
+    /// 时候显价格末两位。
     private var priceLabel: String {
-        model.priceFailed ? "失败" : priceDigits
-    }
-
-    /// 价格左右的手动刷新热区（透明）：点按强制直连刷一次价。
-    private var manualRefreshZone: some View {
-        Color.clear
-            .frame(width: 56, height: 36)
-            .contentShape(Rectangle())
-            .onTapGesture { model.manualRefreshPrice() }
+        if model.priceFailed && !model.priceFetchInFlight { return "失败" }
+        return priceDigits
     }
 
     private static let dateFormatter: DateFormatter = {

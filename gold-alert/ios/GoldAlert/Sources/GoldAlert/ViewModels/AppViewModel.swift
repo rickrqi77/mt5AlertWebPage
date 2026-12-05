@@ -88,6 +88,14 @@ final class AppViewModel: ObservableObject {
             guard let self, self.isUnlocked, !self.token.isEmpty else { return nil }
             return (self.baseURL, self.token)
         }
+        // 手表打开时即时要价：绕过来源开关现取一次 Swiss（手表
+        // 显示的本来就是 Swiss 口径），取到顺带更新本机 swissPrice。
+        WatchBridge.shared.onPriceRequest = { [weak self] in
+            guard let quote = try? await SwissquoteClient.shared.fetchQuote(),
+                  quote.price > 0 else { return nil }
+            await MainActor.run { self?.swissPrice = quote.price }
+            return quote.price
+        }
     }
 
     func onAppear() {

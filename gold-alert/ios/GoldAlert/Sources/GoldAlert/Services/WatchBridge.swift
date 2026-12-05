@@ -17,6 +17,11 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     /// 返回直接回给手表的字典。
     var onCloseAll: (() async -> [String: Any])?
 
+    /// 手表打开时即时要价的处理者（AppViewModel 注册）：现取
+    /// 一次 Swiss 价返回（取不到返回 nil）。手表打开 app 时与
+    /// 自身直连并行抢价，谁先到用谁（2026-12-06 加）。
+    var onPriceRequest: (() async -> Double?)?
+
     /// 当前凭据提供者（AppViewModel 注册）：会话刚激活完成时若
     /// 已有凭据，顺手同步一次给手表，堵住「解锁时会话还没激活、
     /// 同步被跳过」的时序缝。
@@ -136,6 +141,20 @@ final class WatchBridge: NSObject, WCSessionDelegate {
                     return
                 }
                 reply(await handler())
+            }
+            return
+        }
+        if command == "pricePlease" {
+            nonisolated(unsafe) let reply = replyHandler
+            Task { @MainActor in
+                guard let handler = WatchBridge.shared.onPriceRequest,
+                      let price = await handler(), price > 0 else {
+                    reply(["ok": false])
+                    return
+                }
+                reply(["swissPrice": price])
+                // 顺手把推送流也喂上这个价，手表后续几秒不缺价。
+                WatchBridge.shared.pushPriceToWatch(price: price)
             }
             return
         }

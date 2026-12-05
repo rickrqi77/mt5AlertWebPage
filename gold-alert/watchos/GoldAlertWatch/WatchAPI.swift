@@ -20,8 +20,15 @@ actor WatchAPI {
 
     private let session: URLSession
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    init() {
+        let config = URLSessionConfiguration.default
+        // 经 iPhone 中继的网络路径在 app 刚打开/手表刚唤醒时常
+        // 还没就绪，默认会话会立刻判失败（ren 2026-12-06 报
+        // 「打开默认显示失败」）：等连通再发，第一次取价多等
+        // 一两秒也比直接失败强；资源超时 20 秒兜底，不无限等。
+        config.waitsForConnectivity = true
+        config.timeoutIntervalForResource = 20
+        self.session = URLSession(configuration: config)
     }
 
     func fetchSwissPrice() async throws -> Double {

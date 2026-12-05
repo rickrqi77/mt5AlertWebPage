@@ -21,6 +21,10 @@ final class WatchModel: NSObject, ObservableObject {
     /// 而不是默默留着旧价（ren 2026-12-05 定）；任一路径取到价
     /// （手机推送或直连成功）即清掉。
     @Published var priceFailed = false
+    /// 是否有一次直连取价正在进行：取价途中不显「失败」（打开
+    /// app 第一次取价还没回来时先显 -- 或旧价，别一开屏就摆
+    /// 失败，ren 2026-12-06 定）。
+    @Published var priceFetchInFlight = false
     /// 最近一次收到手机推送价的时刻：推送新鲜（<5 秒）时直连
     /// 取价跳过，推送断了自动回落直连（ren 2026-12-05 定：手表
     /// 价格改手机推送为主、直连 Swissquote 兜底）。
@@ -100,6 +104,8 @@ final class WatchModel: NSObject, ObservableObject {
     /// 定，取代旧版 try? 静默吞失败、旧价一直挂着看不出来）。
     func refreshPrice(force: Bool = false) async {
         if !force, let t = lastPushAt, Date().timeIntervalSince(t) < 5 { return }
+        priceFetchInFlight = true
+        defer { priceFetchInFlight = false }
         do {
             let price = try await WatchAPI.shared.fetchSwissPrice()
             swissPrice = price
@@ -108,6 +114,28 @@ final class WatchModel: NSObject, ObservableObject {
         } catch {
             priceFailed = true
         }
+    }
+
+    /// 打开 app / 回到前台时的第一时间取价（ren 2026-12-06 定：
+    /// 打开就要最快先取到一次价，不要先摆「失败」等点按）：
+    /// 向手机即时要价与自己直连两路并行，谁先到用谁；推送还
+    /// 新鲜时直连自动让路（refreshPrice 内部判断）。
+    func refreshOnOpen() {
+        requestPriceFromPhone()
+        Task { await refreshPrice() }
+    }
+
+    /// 向手机即时要一次价：手机 app 在前台时立刻回；手机 app
+    /// 在后台时带回复的消息能把它短暂唤醒处理。不可达就静默
+    /// 放弃——直连那路在并行取，不依赖这路成功。
+    func requestPriceFromPhone() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else { return }
+        session.sendMessage(["command": "pricePlease"], replyHandler: { [weak self] reply in
+            guard let price = reply["swissPrice"] as? Double, price > 0 else { return }
+            Task { @MainActor in self?.applyPushedPrice(price) }
+        }, errorHandler: nil)
     }
 
     /// 时钟页价格左右热区的点按入口：强制直连手动刷一次。
