@@ -400,8 +400,10 @@ extension WatchModel: WCSessionDelegate {
     /// applicationContext 统一处理（新送达与激活时补处理共用）：
     /// 一份 context 里同时有凭据与最新价格，两样都认。价格带
     /// 时间戳，太旧（>30 秒）的只当没推过——宁可直连取新的，
-    /// 不拿陈价冒充现价。
-    private func handleApplicationContext(_ applicationContext: [String: Any]) {
+    /// 不拿陈价冒充现价。nonisolated：两个调用点都是 nonisolated
+    /// 的 delegate 方法，本体只拆字典、状态写入在 MainActor
+    /// 任务里做。
+    private nonisolated func handleApplicationContext(_ applicationContext: [String: Any]) {
         let base = applicationContext["apiBaseURL"] as? String
         let tok = applicationContext["apiToken"] as? String
         let price = applicationContext["swissPrice"] as? Double
