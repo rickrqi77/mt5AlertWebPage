@@ -9,6 +9,8 @@ import SwiftUI
 /// 且必须在表盘上看得清——粗体亮红色，不许再用暗色（「8」那版他
 /// 嫌底太黑看不清）。仍是全静态、不刷新（同日他否决了抬腕刷新方案，
 /// 维持原做法）。
+/// 2026-12-05 ren 三改定：**叉换成白色圆圈**（SF Symbol circle、
+/// 粗体、纯白），其余不变。
 /// 构建 21 起时间线改**全静态**：内容不需要任何数据，provider 不再
 /// 联网取价、policy 为 .never。原因（ren 构建 19 实测、照片实证）：
 /// 原 provider 的 snapshot/timeline 都要先等 Swissquote 网络请求
@@ -37,10 +39,10 @@ struct ComplicationView: View {
     @Environment(\.widgetFamily) private var family
     var entry: PriceEntry
 
-    /// 固定显示一个叉（ren 2026-11-30 定，取代 2026-11-18 的数字「8」）：
-    /// SF Symbol xmark、粗体、亮红色，保证在表盘上看得清（他明确要求
-    /// 不要暗色看不见）。字号按样式给：矩形位最大、圆形次之、边角与
-    /// 行内较小；xmark 字形比数字显小，字号比「8」那版略放大。
+    /// 固定显示一个白色圆圈（ren 2026-12-05 定，取代 2026-11-30
+    /// 的红色叉）：SF Symbol circle、粗体、纯白，在系统标准深色
+    /// 复杂功能底上醒目。字号按样式给：矩形位最大、圆形次之、
+    /// 边角与行内较小（沿用叉那版的字号）。
     /// 背景仍用系统标准复杂功能底 AccessoryWidgetBackground（灰黑色，
     /// 与其他复杂功能一致）；行内样式没有底、不加。
     var body: some View {
@@ -48,9 +50,9 @@ struct ComplicationView: View {
             if family != .accessoryInline {
                 AccessoryWidgetBackground()
             }
-            Image(systemName: "xmark")
+            Image(systemName: "circle")
                 .font(.system(size: fontSize, weight: .bold))
-                .foregroundStyle(Color(red: 1.0, green: 0.23, blue: 0.19))
+                .foregroundStyle(.white)
         }
     }
 
