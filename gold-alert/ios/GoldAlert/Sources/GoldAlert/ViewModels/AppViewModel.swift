@@ -182,9 +182,14 @@ final class AppViewModel: ObservableObject {
 
     /// 刷新 Swissquote 黄金报价（仅来源选 Swiss 时才取）；失败静默、保留上次的值。
     func refreshSwissPrice() async {
-        guard priceSource == .swiss else { return }
+        // 取价条件（2026-12-05 扩）：来源是 Swiss 时照旧；来源是
+        // EA 时若配了手表也取——手机取到后经 WatchBridge 推给
+        // 手表，手表优先显示推送价（比手表自己经 iPhone 中继
+        // 直连 Swissquote 快得多），直连只作手机没在推时的兜底。
+        guard priceSource == .swiss || WatchBridge.shared.watchNeedsPrice else { return }
         if let quote = try? await SwissquoteClient.shared.fetchQuote(), quote.price > 0 {
             swissPrice = quote.price
+            WatchBridge.shared.pushPriceToWatch(price: quote.price)
         }
     }
 

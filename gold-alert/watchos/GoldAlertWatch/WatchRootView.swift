@@ -87,11 +87,19 @@ struct WatchRootView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text(priceDigits)
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 1)
+                // 价格行：中间显价格（失败时显「失败」），左右各一块
+                // 透明热区，点按强制直连手动刷一次（ren 2026-12-05
+                // 定）。右下角原有双击跳平仓页的热区与右侧热区部分
+                // 重叠，右侧单击会等双击判定窗口过后才触发，属预期。
+                HStack(spacing: 0) {
+                    manualRefreshZone
+                    Text(priceLabel)
+                        .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    manualRefreshZone
+                }
+                .padding(.bottom, 1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -111,6 +119,20 @@ struct WatchRootView: View {
     private var priceDigits: String {
         guard model.swissPrice > 0 else { return "--" }
         return String(format: "%02d", Int(model.swissPrice) % 100)
+    }
+
+    /// 价格位置的实际显示：最近一次直连取价失败/超时显「失败」
+    /// （ren 2026-12-05 定），其余时候显价格末两位。
+    private var priceLabel: String {
+        model.priceFailed ? "失败" : priceDigits
+    }
+
+    /// 价格左右的手动刷新热区（透明）：点按强制直连刷一次价。
+    private var manualRefreshZone: some View {
+        Color.clear
+            .frame(width: 56, height: 36)
+            .contentShape(Rectangle())
+            .onTapGesture { model.manualRefreshPrice() }
     }
 
     private static let dateFormatter: DateFormatter = {

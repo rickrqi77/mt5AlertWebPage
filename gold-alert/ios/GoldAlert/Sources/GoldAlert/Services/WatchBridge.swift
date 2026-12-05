@@ -22,6 +22,23 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     /// 同步被跳过」的时序缝。
     var credentialsProvider: (() -> (baseURL: String, token: String)?)?
 
+    /// 最近一次同步给手表的凭据与推送过的价格：applicationContext
+    /// 是整份替换的，写价格时必须把凭据一起带上、反之亦然，
+    /// 否则后写的一份会把先前那份冲掉（2026-12-05 价格推送接入）。
+    private var lastCredentials: (baseURL: String, token: String)?
+    private var lastPrice: Double = 0
+
+    /// 是否有手表在等手机推价（已激活会话＋已配对＋手表端装了
+    /// 本 app）：AppViewModel 据此决定 EA 来源时要不要也取 Swiss
+    /// 价——取了就是为了推给手表（ren 2026-12-05 定：手表价格改
+    /// 手机推送，手表直连 Swissquote 只作兜底）。
+    var watchNeedsPrice: Bool {
+        guard WCSession.isSupported() else { return false }
+        let session = WCSession.default
+        return session.activationState == .activated
+            && session.isPaired && session.isWatchAppInstalled
+    }
+
     private override init() {
         super.init()
     }
@@ -39,12 +56,46 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     /// app 时各推一次，保证手表上存的始终是当前凭据。
     func pushCredentialsToWatch(baseURL: String, token: String) {
         guard WCSession.isSupported(), !baseURL.isEmpty, !token.isEmpty else { return }
+        lastCredentials = (baseURL, token)
+        writeApplicationContext()
+    }
+
+    /// 把最新 Swiss 价推给手表（ren 2026-12-05 定）：手表 app
+    /// 开着且可达时走 sendMessage 即时送达；同时把价格写进
+    /// applicationContext，手表 app 没开着时下次打开也能先拿到
+    /// 一个近期价格、不用冷启动直连干等。推送节奏跟手机自己的
+    /// 1 秒取价循环走（AppViewModel.refreshSwissPrice 成功后调）。
+    func pushPriceToWatch(price: Double) {
+        guard WCSession.isSupported(), price > 0 else { return }
+        lastPrice = price
         let session = WCSession.default
         guard session.activationState == .activated else { return }
-        try? session.updateApplicationContext([
-            "apiBaseURL": baseURL,
-            "apiToken": token,
-        ])
+        if session.isReachable {
+            session.sendMessage(
+                ["swissPrice": price, "swissPriceAt": Date().timeIntervalSince1970],
+                replyHandler: nil, errorHandler: nil
+            )
+        }
+        writeApplicationContext()
+    }
+
+    /// applicationContext 整份写：凭据与最新价格合并在同一份里，
+    /// 两个来源谁后写都不会冲掉另一个。
+    private func writeApplicationContext() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        var context: [String: Any] = [:]
+        if let c = lastCredentials {
+            context["apiBaseURL"] = c.baseURL
+            context["apiToken"] = c.token
+        }
+        if lastPrice > 0 {
+            context["swissPrice"] = lastPrice
+            context["swissPriceAt"] = Date().timeIntervalSince1970
+        }
+        guard !context.isEmpty else { return }
+        try? session.updateApplicationContext(context)
     }
 
     // MARK: - WCSessionDelegate

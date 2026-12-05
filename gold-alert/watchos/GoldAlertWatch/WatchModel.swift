@@ -17,6 +17,14 @@ import WatchConnectivity
 @MainActor
 final class WatchModel: NSObject, ObservableObject {
     @Published var swissPrice: Double = 0
+    /// 最近一次取价（直连）失败/超时：时钟页价格位置改显「失败」
+    /// 而不是默默留着旧价（ren 2026-12-05 定）；任一路径取到价
+    /// （手机推送或直连成功）即清掉。
+    @Published var priceFailed = false
+    /// 最近一次收到手机推送价的时刻：推送新鲜（<5 秒）时直连
+    /// 取价跳过，推送断了自动回落直连（ren 2026-12-05 定：手表
+    /// 价格改手机推送为主、直连 Swissquote 兜底）。
+    private var lastPushAt: Date?
     @Published var selectedStep: Double = 5
     @Published var phoneReachable = false
     @Published var pushing = false
@@ -74,13 +82,37 @@ final class WatchModel: NSObject, ObservableObject {
         activateSession()
     }
 
-    // MARK: - 价格（固定 Swiss，app 打开时 0.5 秒一刷）
+    // MARK: - 价格（固定 Swiss：手机推送优先、直连兜底）
 
-    func refreshPrice() async {
-        if let price = try? await WatchAPI.shared.fetchSwissPrice() {
+    /// 应用一个手机推送过来的价格（即时消息或 applicationContext
+    /// 两路共用）：记推送时刻供直连让路判断，并清失败标记。
+    func applyPushedPrice(_ price: Double) {
+        guard price > 0 else { return }
+        swissPrice = price
+        lastUpdated = Date()
+        lastPushAt = Date()
+        priceFailed = false
+    }
+
+    /// 取价：手机推送新鲜（<5 秒）时跳过直连（推送更快、更省电）；
+    /// force=true（价格两侧热区手动点按）时必直连取一次。直连
+    /// 失败/超时置 priceFailed，价格位置显「失败」（ren 2026-12-05
+    /// 定，取代旧版 try? 静默吞失败、旧价一直挂着看不出来）。
+    func refreshPrice(force: Bool = false) async {
+        if !force, let t = lastPushAt, Date().timeIntervalSince(t) < 5 { return }
+        do {
+            let price = try await WatchAPI.shared.fetchSwissPrice()
             swissPrice = price
             lastUpdated = Date()
+            priceFailed = false
+        } catch {
+            priceFailed = true
         }
+    }
+
+    /// 时钟页价格左右热区的点按入口：强制直连手动刷一次。
+    func manualRefreshPrice() {
+        Task { await refreshPrice(force: true) }
     }
 
     func startAutoRefresh() {
@@ -330,6 +362,11 @@ extension WatchModel: WCSessionDelegate {
         Task { @MainActor in
             self.phoneReachable = reachable
         }
+        // 激活时先把已送达的 context 处理一遍：app 没开着时手机
+        // 推来的凭据/近期价格都在里面，开 app 即有价可显示。
+        if activationState == .activated {
+            handleApplicationContext(session.receivedApplicationContext)
+        }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
@@ -345,14 +382,41 @@ extension WatchModel: WCSessionDelegate {
         _ session: WCSession,
         didReceiveApplicationContext applicationContext: [String: Any]
     ) {
+        handleApplicationContext(applicationContext)
+    }
+
+    /// 手机即时推送的价格（sendMessage 通道，手表 app 开着时
+    /// 实时到达）：直接应用，不等下一轮直连。
+    nonisolated func session(
+        _ session: WCSession,
+        didReceiveMessage message: [String: Any]
+    ) {
+        guard let price = message["swissPrice"] as? Double, price > 0 else { return }
+        Task { @MainActor in
+            self.applyPushedPrice(price)
+        }
+    }
+
+    /// applicationContext 统一处理（新送达与激活时补处理共用）：
+    /// 一份 context 里同时有凭据与最新价格，两样都认。价格带
+    /// 时间戳，太旧（>30 秒）的只当没推过——宁可直连取新的，
+    /// 不拿陈价冒充现价。
+    private func handleApplicationContext(_ applicationContext: [String: Any]) {
         let base = applicationContext["apiBaseURL"] as? String
         let tok = applicationContext["apiToken"] as? String
-        guard let base, !base.isEmpty, let tok, !tok.isEmpty else { return }
+        let price = applicationContext["swissPrice"] as? Double
+        let priceAt = applicationContext["swissPriceAt"] as? Double
         Task { @MainActor in
-            WatchSecrets.save(base, account: Self.baseURLAccount)
-            WatchSecrets.save(tok, account: Self.tokenAccount)
-            self.apiBaseURL = base
-            self.apiToken = tok
+            if let base, !base.isEmpty, let tok, !tok.isEmpty {
+                WatchSecrets.save(base, account: Self.baseURLAccount)
+                WatchSecrets.save(tok, account: Self.tokenAccount)
+                self.apiBaseURL = base
+                self.apiToken = tok
+            }
+            if let price, price > 0 {
+                let age = priceAt.map { Date().timeIntervalSince1970 - $0 } ?? 999
+                if age < 30 { self.applyPushedPrice(price) }
+            }
         }
     }
 }
