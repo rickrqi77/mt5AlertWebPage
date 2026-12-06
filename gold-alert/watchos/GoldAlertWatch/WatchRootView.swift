@@ -239,6 +239,7 @@ struct WatchRootView: View {
             Text(symbol)
                 .font(.system(size: 16, weight: .bold))
                 .frame(width: 30, height: 28)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .background(
@@ -273,8 +274,22 @@ struct WatchRootView: View {
                 closeAllButton(title: "确认全平", enabled: true) {
                     model.closeAllConfirm()
                 }
-                Button("取消") { model.closeAllCancel() }
-                    .font(.caption)
+                // 取消原来是裸 Button("取消")，可点区只有字形大
+                // 小：改成与确认同宽的次级按钮，整块可点
+                // （ren 2026-12-06 定，点到按钮就有用）。
+                Button {
+                    model.closeAllCancel()
+                } label: {
+                    Text("取消")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color.gray.opacity(0.3))
+                )
             case .result(let text, let isError):
                 Text(text)
                     .font(.caption)
@@ -284,11 +299,14 @@ struct WatchRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 6)
-        // 右下角空白区双击回第一页（ren 2026-11-20 要求）：与第一页
+        // 右上角空白区双击回第一页（ren 2026-11-20 要求）：与第一页
         // 的双击进平仓页对称；离开时顺手把确认/结果态收回待机。
-        .overlay(alignment: .bottomTrailing) {
+        // 热区原在右下角 90×70，与全宽按钮的右端重叠、会吞掉那
+        // 部分的单击（ren 2026-12-06 报按钮只有点字有用时一并
+        // 查出），移到右上角避开按钮。
+        .overlay(alignment: .topTrailing) {
             Color.clear
-                .frame(width: 90, height: 70)
+                .frame(width: 80, height: 44)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) {
                     model.closeAllPageReset()
@@ -306,6 +324,10 @@ struct WatchRootView: View {
             Text(title)
                 .font(.system(size: 17, weight: .bold))
                 .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+                // .plain 按钮默认只有文字字形可点（ren 2026-12-06
+                // 报「只有点字的位置才有用」）：contentShape 把
+                // 整个标签框设为可点区，点按钮哪里都生效。
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .background(
@@ -328,6 +350,7 @@ struct WatchRootView: View {
                 .font(.system(size: fontSize, weight: .semibold))
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, minHeight: height)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .background(
