@@ -433,33 +433,9 @@ struct MainView: View {
                         }
                     }
                 }
-                // 通知方式（ren 2026-12-02 定）：全部通知 = 盈利亏损
-                // 都走主机器人（有声）；分流通知 = 只有亏损走主机器
-                // 人，盈利走新机器人 GoldProfit（Telegram 里设无声、
-                // 只亮屏）。开关存服务器，EA 同步后执行。做成子菜单
-                // 而不是平铺两行：平铺时菜单总高度到顶，最下面的
-                // 「暂停提醒」滚不出来（ren 2026-12-02 实报），收进
-                // 子菜单让菜单回到一屏内；当前选择在子菜单里打勾。
-                Menu("通知方式") {
-                    Button {
-                        Task { await model.setNotifySplit(false) }
-                    } label: {
-                        if !model.notifySplit {
-                            Label("全部通知", systemImage: "checkmark")
-                        } else {
-                            Text("全部通知")
-                        }
-                    }
-                    Button {
-                        Task { await model.setNotifySplit(true) }
-                    } label: {
-                        if model.notifySplit {
-                            Label("分流通知（盈利无声）", systemImage: "checkmark")
-                        } else {
-                            Text("分流通知（盈利无声）")
-                        }
-                    }
-                }
+                // 通知方式已按 ren 2026-12-07 要求从菜单删除：
+                // 改为双击「提醒价格」标题行右侧空白区统一切换
+                // （全部通知 ⇄ 分流通知），见 alertsPanel。
                 // 暂停/恢复提醒：原画面右上按钮移到这里（ren 2026-10-28）。
                 Section {
                     Button {
@@ -655,11 +631,18 @@ struct MainView: View {
                         .font(.caption)
                         .foregroundStyle(.primary)
                 }
-                Spacer()
-                // 标题行右侧留空：计数已于 2026-10-28 去掉，构建 66/67 的
-                // 盈亏/剩余资金切换按钮已于 2026-11-29 删除（两数改为每行
-                // 同显）；构建 70 一度放在这里的「全取消」按钮已按 ren
-                // 要求移到底部按钮行（构建 71 改为「取消」）。
+                // 标题行右侧空白区（ren 2026-12-07 定）：双击统一
+                // 切换通知方式（全部通知 ⇄ 分流通知，走
+                // setNotifySplit 既有逻辑：写服务器、切到分流时
+                // 按现价重算主/副并整表写回，按钮颜色随之变——
+                // 颜色就是当前方式的指示，原「通知方式」菜单已删）。
+                // 单击无动作。透明色块充当弹性空白＋双击热区。
+                Color.clear
+                    .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        Task { await model.setNotifySplit(!model.notifySplit) }
+                    }
             }
 
             if model.alerts.isEmpty {
