@@ -28,6 +28,12 @@ actor WatchAPI {
         // 一两秒也比直接失败强；资源超时 20 秒兜底，不无限等。
         config.waitsForConnectivity = true
         config.timeoutIntervalForResource = 20
+        // 请求级超时必须 >= 等连通的预算：此前请求超时只有
+        // 12 秒，冷路径要十几秒才就绪时请求先被掐死、打开必
+        // 显示「失败」（ren 2026-12-07 定案）。与资源超时对齐
+        // 到同一 20 秒预算：路径通时立刻出价，冷路径给足时间
+        // 等通、期间界面显 -- 不显失败。
+        config.timeoutIntervalForRequest = 20
         self.session = URLSession(configuration: config)
     }
 
@@ -37,7 +43,9 @@ actor WatchAPI {
         }
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 12
+        // 与会话的等连通预算对齐（见 init 注释）：写 12 会让
+        // 冷路径打开必死于超时（ren 2026-12-07 定案）。
+        request.timeoutInterval = 20
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw WatchPriceError.message("Swissquote 黄金报价暂时取不到")
