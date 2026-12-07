@@ -37,9 +37,11 @@ final class WatchModel: NSObject, ObservableObject {
     /// 连续直连失败次数：自动刷新循环据此退避（失败时拉长
     /// 重试间隔，别 0.5 秒一次往死路上撞），成功即清零。
     private var consecutiveFetchFailures = 0
-    /// 系统通路监测：通路明确不可用时不盲发请求（发了也是
-    /// 瞬间报错），通路一恢复立刻补取一次。监测还没给出过
-    /// 结论时不拦（pathKnownDown 保持 false）。
+    /// 系统通路监测：只用来在通路恢复时立刻补取一次，
+    /// 不拿它拦取价。教训（113 版实报）：watchOS 经手机中继
+    /// 时通路状态会长期停在 requiresConnection（并不等于
+    /// 不通），113 曾用它拦 refreshPrice，结果数字冻住不动
+    /// （ren 2026-12-07 20:16 报）——114 起只做恢复加速。
     private let pathMonitor = NWPathMonitor()
     private var pathKnownDown = false
     /// 最近一次收到手机推送价的时刻：推送新鲜（<5 秒）时直连
@@ -104,8 +106,9 @@ final class WatchModel: NSObject, ObservableObject {
         startPathMonitor()
     }
 
-    /// 通路监测：不可用期间标记 pathKnownDown（refreshPrice
-    /// 据此不盲发），恢复时若还没价或正失败着，立刻补取一次。
+    /// 通路监测：只记通路是否曾被判不可用，恢复时若还没价
+    /// 或正失败着，立刻补取一次（不拦取价，见 pathMonitor
+    /// 注释里的 113 教训）。
     private func startPathMonitor() {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let down = path.status != .satisfied
@@ -139,9 +142,6 @@ final class WatchModel: NSObject, ObservableObject {
     /// 定，取代旧版 try? 静默吞失败、旧价一直挂着看不出来）。
     func refreshPrice(force: Bool = false) async {
         if !force, let t = lastPushAt, Date().timeIntervalSince(t) < 5 { return }
-        // 通路被监测明确判死时不盲发：发了只会瞬间报错、把
-        // 「失败」提前摆出来；等通路恢复时监测会立刻补取。
-        if pathKnownDown { return }
         priceFetchInFlight = true
         defer { priceFetchInFlight = false }
         do {
