@@ -125,7 +125,9 @@ struct WatchRootView: View {
     /// 补：取价途中先显 -- 或旧价，别一开屏就摆失败），其余
     /// 时候显价格末两位。
     private var priceLabel: String {
-        if model.priceFailed && !model.priceFetchInFlight { return "失败" }
+        // 打开宽限期内不显「失败」（冷通路要十几秒才就绪，
+        // 见 WatchModel.inOpenGrace，ren 2026-12-07 定）。
+        if model.priceFailed && !model.priceFetchInFlight && !model.inOpenGrace { return "失败" }
         return priceDigits
     }
 

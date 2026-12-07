@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import WatchConnectivity
 
 /// 手表端状态与流程（ren 2026-11-15 确认的口径）：
@@ -25,6 +26,22 @@ final class WatchModel: NSObject, ObservableObject {
     /// app 第一次取价还没回来时先显 -- 或旧价，别一开屏就摆
     /// 失败，ren 2026-12-06 定）。
     @Published var priceFetchInFlight = false
+    /// 打开/回前台后的宽限期（20 秒）：期间直连失败只继续重试、
+    /// 不显「失败」。手机 app 被划掉后手表只能靠自己取价，而
+    /// 经手机中继的通路刚唤醒时常常要十几秒才就绪、头几次请求
+    /// 会瞬间报错——旧行为第一次报错就摆「失败」，看着像一打开
+    /// 就坏（ren 2026-12-07 报）。宽限期过后仍没取到才如实
+    /// 显失败，手动点按刷新不受宽限影响之外的逻辑不变。
+    @Published var inOpenGrace = false
+    private var graceTask: Task<Void, Never>?
+    /// 连续直连失败次数：自动刷新循环据此退避（失败时拉长
+    /// 重试间隔，别 0.5 秒一次往死路上撞），成功即清零。
+    private var consecutiveFetchFailures = 0
+    /// 系统通路监测：通路明确不可用时不盲发请求（发了也是
+    /// 瞬间报错），通路一恢复立刻补取一次。监测还没给出过
+    /// 结论时不拦（pathKnownDown 保持 false）。
+    private let pathMonitor = NWPathMonitor()
+    private var pathKnownDown = false
     /// 最近一次收到手机推送价的时刻：推送新鲜（<5 秒）时直连
     /// 取价跳过，推送断了自动回落直连（ren 2026-12-05 定：手表
     /// 价格改手机推送为主、直连 Swissquote 兜底）。
@@ -84,6 +101,24 @@ final class WatchModel: NSObject, ObservableObject {
             refreshInterval = saved
         }
         activateSession()
+        startPathMonitor()
+    }
+
+    /// 通路监测：不可用期间标记 pathKnownDown（refreshPrice
+    /// 据此不盲发），恢复时若还没价或正失败着，立刻补取一次。
+    private func startPathMonitor() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let down = path.status != .satisfied
+            Task { @MainActor in
+                guard let self else { return }
+                let wasDown = self.pathKnownDown
+                self.pathKnownDown = down
+                if wasDown, !down, self.priceFailed || self.swissPrice <= 0 {
+                    await self.refreshPrice()
+                }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "goldalert.pathmonitor"))
     }
 
     // MARK: - 价格（固定 Swiss：手机推送优先、直连兜底）
@@ -104,6 +139,9 @@ final class WatchModel: NSObject, ObservableObject {
     /// 定，取代旧版 try? 静默吞失败、旧价一直挂着看不出来）。
     func refreshPrice(force: Bool = false) async {
         if !force, let t = lastPushAt, Date().timeIntervalSince(t) < 5 { return }
+        // 通路被监测明确判死时不盲发：发了只会瞬间报错、把
+        // 「失败」提前摆出来；等通路恢复时监测会立刻补取。
+        if pathKnownDown { return }
         priceFetchInFlight = true
         defer { priceFetchInFlight = false }
         do {
@@ -111,8 +149,10 @@ final class WatchModel: NSObject, ObservableObject {
             swissPrice = price
             lastUpdated = Date()
             priceFailed = false
+            consecutiveFetchFailures = 0
         } catch {
             priceFailed = true
+            consecutiveFetchFailures += 1
         }
     }
 
@@ -121,6 +161,15 @@ final class WatchModel: NSObject, ObservableObject {
     /// 向手机即时要价与自己直连两路并行，谁先到用谁；推送还
     /// 新鲜时直连自动让路（refreshPrice 内部判断）。
     func refreshOnOpen() {
+        // 每次打开/回前台重启 20 秒宽限：期间失败不显「失败」
+        // （见 inOpenGrace 注释），给冷通路留出就绪时间。
+        graceTask?.cancel()
+        inOpenGrace = true
+        graceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            if Task.isCancelled { return }
+            self?.inOpenGrace = false
+        }
         requestPriceFromPhone()
         Task { await refreshPrice() }
     }
@@ -148,7 +197,13 @@ final class WatchModel: NSObject, ObservableObject {
         refreshLoopTask = Task { [weak self] in
             await self?.refreshPrice()
             while !Task.isCancelled {
-                let interval = self?.refreshInterval ?? 0.5
+                // 成功时按用户设定的刷新间隔；连续失败时退避
+                // （2/4/8 秒封顶），别高频撞死通路、也省电。
+                var interval = self?.refreshInterval ?? 0.5
+                if let failures = self?.consecutiveFetchFailures, failures > 0 {
+                    let backoff = min(pow(2.0, Double(failures)), 8.0)
+                    interval = max(interval, backoff)
+                }
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 if Task.isCancelled { break }
                 await self?.refreshPrice()
