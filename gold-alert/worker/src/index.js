@@ -14,6 +14,9 @@ const SWISSQUOTE_XAU_URL =
   "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD";
 
 let usageColumnsReady = false;
+let notifySplitReady = false;
+let basePriceReady = false;
+let alertsNotifyReady = false;
 let syncSecondsReady = false;
 let commandsTableReady = false;
 let positionsColumnReady = false;
@@ -106,6 +109,188 @@ async function ensureSyncSecondsColumn(env) {
   syncSecondsReady = true;
 }
 
+let throttleNoticeReady = false;
+
+// throttle_notice_at (epoch seconds, REAL): set by the Mac
+// night-throttle watcher when it switches the EA interval to
+// 3600 after 30 quiet minutes (ren 2026-12-08). The iOS app
+// reads it from /api/status and shows a one-time notice.
+// MUST stay a JSON number or null -- the app decodes it as
+// Double? (see the last_command lesson, 2026-12-07).
+async function ensureThrottleNoticeColumn(env) {
+  if (throttleNoticeReady) return;
+  try {
+    await env.DB.prepare("SELECT throttle_notice_at FROM system_status WHERE id = 1").first();
+  } catch {
+    try {
+      await env.DB.prepare(
+        "ALTER TABLE system_status ADD COLUMN throttle_notice_at REAL"
+      ).run();
+    } catch {
+      /* column already exists */
+    }
+  }
+  throttleNoticeReady = true;
+}
+
+async function setThrottleNotice(request, env) {
+  await ensureThrottleNoticeColumn(env);
+  await ensureRestoreNoticeColumn(env);
+  await ensureDesiredSyncColumns(env);
+  const body = await request.json().catch(() => ({}));
+  const at = body.at == null ? null : Number(body.at);
+  if (at != null && (!Number.isFinite(at) || at < 0)) {
+    return json({ error: "Invalid at" }, 400);
+  }
+  await env.DB.prepare(
+    "UPDATE system_status SET throttle_notice_at = ? WHERE id = 1"
+  )
+    .bind(at)
+    .run();
+  return json({ ok: true, throttle_notice_at: at });
+}
+
+let restoreNoticeReady = false;
+
+// restore_notice_at (epoch seconds, REAL): set when the EA
+// interval comes back from 3600 to 3 -- by the Mac watcher
+// (config changed while throttled), by the 07:50 weekday
+// start, or by the watcher applying an app-requested 3.
+// The iOS app shows a one-time "restored" notice and lets it
+// supersede a pending throttle notice. Number or null only
+// (the app decodes Double?).
+async function ensureRestoreNoticeColumn(env) {
+  if (restoreNoticeReady) return;
+  try {
+    await env.DB.prepare("SELECT restore_notice_at FROM system_status WHERE id = 1").first();
+  } catch {
+    try {
+      await env.DB.prepare(
+        "ALTER TABLE system_status ADD COLUMN restore_notice_at REAL"
+      ).run();
+    } catch {
+      /* column already exists */
+    }
+  }
+  restoreNoticeReady = true;
+}
+
+async function setRestoreNotice(request, env) {
+  await ensureRestoreNoticeColumn(env);
+  const body = await request.json().catch(() => ({}));
+  const at = body.at == null ? null : Number(body.at);
+  if (at != null && (!Number.isFinite(at) || at < 0)) {
+    return json({ error: "Invalid at" }, 400);
+  }
+  await env.DB.prepare(
+    "UPDATE system_status SET restore_notice_at = ? WHERE id = 1"
+  )
+    .bind(at)
+    .run();
+  return json({ ok: true, restore_notice_at: at });
+}
+
+let desiredSyncReady = false;
+
+// desired_sync_seconds / desired_sync_at (settings): the
+// interval the user last asked for in the phone app
+// (POST /api/sync-interval). The Mac watcher applies it to
+// the EA interval file within one 15-minute pass; EA v1.24+
+// also adopts it straight from the sync response and writes
+// the file itself. desired_sync_at (epoch seconds) is the
+// dedup key: consumers act only on values newer than the
+// last one they applied.
+async function ensureDesiredSyncColumns(env) {
+  if (desiredSyncReady) return;
+  try {
+    await env.DB.prepare("SELECT desired_sync_seconds FROM settings WHERE id = 1").first();
+  } catch {
+    try {
+      await env.DB.prepare(
+        "ALTER TABLE settings ADD COLUMN desired_sync_seconds INTEGER"
+      ).run();
+    } catch {
+      /* column already exists */
+    }
+  }
+  try {
+    await env.DB.prepare("SELECT desired_sync_at FROM settings WHERE id = 1").first();
+  } catch {
+    try {
+      await env.DB.prepare(
+        "ALTER TABLE settings ADD COLUMN desired_sync_at REAL"
+      ).run();
+    } catch {
+      /* column already exists */
+    }
+  }
+  desiredSyncReady = true;
+}
+
+async function setSyncInterval(request, env) {
+  await ensureDesiredSyncColumns(env);
+  const body = await request.json().catch(() => ({}));
+  const seconds = Number(body.seconds);
+  if (!Number.isInteger(seconds) || seconds < 3 || seconds > 3600) {
+    return json({ error: "Invalid seconds" }, 400);
+  }
+  const at = Date.now() / 1000;
+  await env.DB.prepare(
+    "UPDATE settings SET desired_sync_seconds = ?, desired_sync_at = ? WHERE id = 1"
+  )
+    .bind(seconds, at)
+    .run();
+  return json({ ok: true, desired_sync_seconds: seconds, desired_sync_at: at });
+}
+
+async function ensureNotifySplitColumn(env) {
+  if (notifySplitReady) return;
+  try {
+    await env.DB.prepare("SELECT notify_split FROM settings WHERE id = 1").first();
+  } catch {
+    try {
+      await env.DB.prepare(
+        "ALTER TABLE settings ADD COLUMN notify_split INTEGER NOT NULL DEFAULT 1"
+      ).run();
+    } catch {
+      /* column already exists */
+    }
+  }
+  notifySplitReady = true;
+}
+
+async function ensureBasePriceColumn(env) {
+  if (basePriceReady) return;
+  try {
+    await env.DB.prepare("SELECT base_price FROM settings WHERE id = 1").first();
+  } catch {
+    try {
+      await env.DB.prepare(
+        "ALTER TABLE settings ADD COLUMN base_price REAL NOT NULL DEFAULT 0"
+      ).run();
+    } catch {
+      /* column already exists */
+    }
+  }
+  basePriceReady = true;
+}
+
+async function ensureAlertsNotifyColumn(env) {
+  if (alertsNotifyReady) return;
+  try {
+    await env.DB.prepare("SELECT notify_main FROM alerts LIMIT 1").first();
+  } catch {
+    try {
+      await env.DB.prepare(
+        "ALTER TABLE alerts ADD COLUMN notify_main INTEGER NOT NULL DEFAULT 1"
+      ).run();
+    } catch {
+      /* column already exists */
+    }
+  }
+  alertsNotifyReady = true;
+}
+
 async function ensureUsageColumns(env) {
   if (usageColumnsReady) return;
   try {
@@ -137,7 +322,7 @@ export default {
       const url = new URL(request.url);
 
       if (url.pathname.startsWith("/api/")) {
-        return await handleApi(request, env, url);
+        return await handleApi(request, env, url, ctx);
       }
 
       // Static web assets
@@ -157,7 +342,7 @@ export default {
 // API router
 // ---------------------------------------------------------------------------
 
-async function handleApi(request, env, url) {
+async function handleApi(request, env, url, ctx) {
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
@@ -207,7 +392,7 @@ async function handleApi(request, env, url) {
     return await getConfig(env);
   }
   if (method === "POST" && path === "/api/alert-trigger") {
-    return await alertTrigger(request, env);
+    return await alertTrigger(request, env, ctx);
   }
   if (method === "GET" && path === "/api/settings") {
     return await getSettings(env);
@@ -217,6 +402,15 @@ async function handleApi(request, env, url) {
   }
   if (method === "POST" && path === "/api/pause") {
     return await setPause(request, env);
+  }
+  if (method === "POST" && path === "/api/throttle-notice") {
+    return await setThrottleNotice(request, env);
+  }
+  if (method === "POST" && path === "/api/restore-notice") {
+    return await setRestoreNotice(request, env);
+  }
+  if (method === "POST" && path === "/api/sync-interval") {
+    return await setSyncInterval(request, env);
   }
   if (method === "POST" && path === "/api/command") {
     return await createCommand(request, env);
@@ -306,7 +500,13 @@ async function checkAuth(request, env) {
 // ---------------------------------------------------------------------------
 
 async function getStatus(env) {
+  await ensureNotifySplitColumn(env);
+  await ensureBasePriceColumn(env);
+  await ensureAlertsNotifyColumn(env);
   await ensureSyncSecondsColumn(env);
+  await ensureThrottleNoticeColumn(env);
+  await ensureRestoreNoticeColumn(env);
+  await ensureDesiredSyncColumns(env);
   await ensurePositionsColumn(env);
   await ensureCommandsTable(env);
   const status = await env.DB.prepare("SELECT * FROM system_status WHERE id = 1").first();
@@ -314,11 +514,11 @@ async function getStatus(env) {
     "SELECT id, type, state, created_at, expires_at, executed_at, result FROM commands ORDER BY id DESC LIMIT 1"
   ).first();
   const settings = await env.DB.prepare(
-    "SELECT step, telegram_enabled, alerts_enabled FROM settings WHERE id = 1"
+    "SELECT step, telegram_enabled, alerts_enabled, notify_split, base_price, desired_sync_seconds, desired_sync_at FROM settings WHERE id = 1"
   ).first();
   const countRow = await env.DB.prepare("SELECT COUNT(*) AS c FROM alerts").first();
   const { results } = await env.DB.prepare(
-    "SELECT id, price, enabled, triggered, last_trigger_direction, last_trigger_time, created_at, updated_at FROM alerts ORDER BY price ASC"
+    "SELECT id, price, enabled, triggered, notify_main, last_trigger_direction, last_trigger_time, created_at, updated_at FROM alerts ORDER BY price ASC"
   ).all();
 
   const lastSeen = status?.last_seen || null;
@@ -337,7 +537,13 @@ async function getStatus(env) {
     telegram_enabled: !!(settings?.telegram_enabled),
     alerts_enabled: settings?.alerts_enabled === 0 ? false : true,
     paused: settings?.alerts_enabled === 0,
+    notify_split: settings?.notify_split === 0 ? false : true,
+    base_price: settings?.base_price ?? 0,
     config_version: status?.config_version ?? 1,
+    throttle_notice_at: status?.throttle_notice_at ?? null,
+    restore_notice_at: status?.restore_notice_at ?? null,
+    desired_sync_seconds: settings?.desired_sync_seconds ?? null,
+    desired_sync_at: settings?.desired_sync_at ?? null,
     sync_seconds: status?.sync_seconds || 3,
     positions_count: status?.positions_count ?? null,
     last_command: lastCmd
@@ -345,9 +551,15 @@ async function getStatus(env) {
           id: lastCmd.id,
           type: lastCmd.type,
           state: lastCmd.state,
-          created_at: lastCmd.created_at,
-          expires_at: lastCmd.expires_at,
-          executed_at: lastCmd.executed_at,
+          // Epoch seconds, NOT the raw ISO text: the iOS app's
+          // LastCommand model decodes these fields as Double,
+          // and one string field fails the WHOLE /api/status
+          // decode (eaOnline/price never update, red dot + "--"
+          // forever -- hit 2026-12-07, poisoned by the
+          // first-ever close_all command row).
+          created_at: lastCmd.created_at ? Date.parse(lastCmd.created_at) / 1000 : null,
+          expires_at: lastCmd.expires_at ? Date.parse(lastCmd.expires_at) / 1000 : null,
+          executed_at: lastCmd.executed_at ? Date.parse(lastCmd.executed_at) / 1000 : null,
           result: lastCmd.result ? JSON.parse(lastCmd.result) : null,
         }
       : null,
@@ -467,8 +679,9 @@ async function reportAlertUsage(request, env) {
 
 async function getAlerts(env) {
   await ensureUsageColumns(env);
+  await ensureAlertsNotifyColumn(env);
   const { results } = await env.DB.prepare(
-    "SELECT id, price, enabled, triggered, last_trigger_direction, last_trigger_time, created_at, updated_at FROM alerts ORDER BY price ASC"
+    "SELECT id, price, enabled, triggered, notify_main, last_trigger_direction, last_trigger_time, created_at, updated_at FROM alerts ORDER BY price ASC"
   ).all();
   const status = await env.DB.prepare(
     "SELECT usage_request, usage_reported FROM system_status WHERE id = 1"
@@ -483,6 +696,8 @@ async function getAlerts(env) {
 }
 
 async function saveAlerts(request, env) {
+  await ensureBasePriceColumn(env);
+  await ensureAlertsNotifyColumn(env);
   let body;
   try {
     body = await request.json();
@@ -511,6 +726,9 @@ async function saveAlerts(request, env) {
       enabled,
       // Re-arm only when the user explicitly turns 触发 on.
       triggered: enabled ? 0 : (a.triggered ? 1 : 0),
+      // 主/副通知标记（app 设定时按现价+方向分好类）；没传的
+      // 客户端（网页版等）默认主通知，不漏响。
+      notify_main: a.notify_main === false || a.notify_main === 0 ? 0 : 1,
     });
   }
 
@@ -533,13 +751,28 @@ async function saveAlerts(request, env) {
       .run();
   }
 
+  // 设定价（ren 2026-12-02 定分流新规）：app 保存提醒时把当时的
+  // 当前价一并传来，存为 base_price 随配置下发 EA。分流判定时
+  // EA 比较「提醒价 vs 设定价」：sell 时提醒价更高 = 价格走坏 =
+  // 主通知（有声），buy 时反之。没传就不动（保持上次的设定价）。
+  if (body.base_price != null) {
+    const basePrice = Number(body.base_price);
+    if (Number.isFinite(basePrice) && basePrice > 0) {
+      await env.DB.prepare(
+        "UPDATE settings SET base_price = ?, updated_at = datetime('now') WHERE id = 1"
+      )
+        .bind(basePrice)
+        .run();
+    }
+  }
+
   // Replace all alerts atomically
   await env.DB.batch([
     env.DB.prepare("DELETE FROM alerts"),
     ...prices.map((p) =>
       env.DB.prepare(
-        "INSERT INTO alerts (price, enabled, triggered, created_at, updated_at) VALUES (?, ?, ?, datetime('now'), datetime('now'))"
-      ).bind(p.price, p.enabled, p.triggered)
+        "INSERT INTO alerts (price, enabled, triggered, notify_main, created_at, updated_at) VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))"
+      ).bind(p.price, p.enabled, p.triggered, p.notify_main)
     ),
     env.DB.prepare(
       "UPDATE system_status SET config_version = config_version + 1, updated_at = datetime('now') WHERE id = 1"
@@ -547,7 +780,7 @@ async function saveAlerts(request, env) {
   ]);
 
   const { results } = await env.DB.prepare(
-    "SELECT id, price, enabled, triggered, created_at, updated_at FROM alerts ORDER BY price ASC"
+    "SELECT id, price, enabled, triggered, notify_main, created_at, updated_at FROM alerts ORDER BY price ASC"
   ).all();
   const status = await env.DB.prepare("SELECT config_version FROM system_status WHERE id = 1").first();
 
@@ -581,6 +814,8 @@ async function deleteAlert(idStr, env) {
 }
 
 async function autoGenerateAlerts(request, env) {
+  await ensureBasePriceColumn(env);
+  await ensureAlertsNotifyColumn(env);
   let body = {};
   try {
     const text = await request.text();
@@ -611,11 +846,12 @@ async function autoGenerateAlerts(request, env) {
     prices.push({ price: roundPrice(base + step * i), enabled: 1 });
   }
 
-  // Update step + replace alerts
+  // Update step + base price (the price this grid was generated at
+  // is the 设定价 for the EA's main/quiet split) + replace alerts
   await env.DB.batch([
     env.DB.prepare(
-      "UPDATE settings SET step = ?, updated_at = datetime('now') WHERE id = 1"
-    ).bind(step),
+      "UPDATE settings SET step = ?, base_price = ?, updated_at = datetime('now') WHERE id = 1"
+    ).bind(step, currentPrice),
     env.DB.prepare("DELETE FROM alerts"),
     ...prices.map((p) =>
       env.DB.prepare(
@@ -628,7 +864,7 @@ async function autoGenerateAlerts(request, env) {
   ]);
 
   const { results } = await env.DB.prepare(
-    "SELECT id, price, enabled, triggered, created_at, updated_at FROM alerts ORDER BY price ASC"
+    "SELECT id, price, enabled, triggered, notify_main, created_at, updated_at FROM alerts ORDER BY price ASC"
   ).all();
   const ver = await env.DB.prepare("SELECT config_version FROM system_status WHERE id = 1").first();
 
@@ -850,16 +1086,20 @@ async function eaSync(request, env) {
 
 async function getConfig(env) {
   await ensureUsageColumns(env);
+  await ensureNotifySplitColumn(env);
+  await ensureBasePriceColumn(env);
+  await ensureAlertsNotifyColumn(env);
+  await ensureDesiredSyncColumns(env);
   const status = await env.DB.prepare(
     "SELECT symbol, config_version, usage_request FROM system_status WHERE id = 1"
   ).first();
-  const settings = await env.DB.prepare("SELECT alerts_enabled FROM settings WHERE id = 1").first();
+  const settings = await env.DB.prepare("SELECT alerts_enabled, notify_split, base_price, desired_sync_seconds, desired_sync_at FROM settings WHERE id = 1").first();
   const alertsEnabled = settings?.alerts_enabled !== 0;
 
   let results = [];
   if (alertsEnabled) {
     const q = await env.DB.prepare(
-      "SELECT id, price, enabled FROM alerts WHERE enabled = 1 AND triggered = 0 ORDER BY price ASC"
+      "SELECT id, price, enabled, notify_main FROM alerts WHERE enabled = 1 AND triggered = 0 ORDER BY price ASC"
     ).all();
     results = q.results || [];
   }
@@ -869,20 +1109,28 @@ async function getConfig(env) {
   return json({
     symbol: status?.symbol || "XAUUSD",
     alerts_enabled: alertsEnabled,
+    notify_split: settings?.notify_split !== 0,
+    base_price: settings?.base_price ?? 0,
     alerts: results.map((a) => ({
       id: a.id,
       price: a.price,
       enabled: !!a.enabled,
+      notify_main: a.notify_main !== 0,
     })),
     version: status?.config_version ?? 1,
     usage_request: status?.usage_request || 0,
     // Flat field on purpose: the EA's JSON reader scans top-level keys,
     // a nested object would collide with the alert rows' own "id"s.
     close_all_id: pending ? pending.id : 0,
+    // Flat fields like close_all_id: the app-set sync interval
+    // for EA v1.24+ to adopt (dedup by desired_sync_at).
+    desired_sync_seconds: settings?.desired_sync_seconds ?? 0,
+    desired_sync_at: settings?.desired_sync_at ?? 0,
   });
 }
 
-async function alertTrigger(request, env) {
+async function alertTrigger(request, env, ctx) {
+  await ensureNotifySplitColumn(env);
   let body;
   try {
     body = await request.json();
@@ -918,7 +1166,7 @@ async function alertTrigger(request, env) {
     return json({ error: "Alert disabled or already triggered", skipped: true }, 200);
   }
 
-  const settings = await env.DB.prepare("SELECT telegram_enabled FROM settings WHERE id = 1").first();
+  const settings = await env.DB.prepare("SELECT telegram_enabled, notify_split FROM settings WHERE id = 1").first();
   const nowIso = new Date().toISOString();
 
   // Mark trigger state before sending Telegram
@@ -936,6 +1184,20 @@ async function alertTrigger(request, env) {
       "UPDATE system_status SET config_version = config_version + 1, updated_at = datetime('now') WHERE id = 1"
     ),
   ]);
+
+  // Mirror the alert to Bark (reachable in China where Telegram is not).
+  // Fire-and-forget via waitUntil: a Bark failure must never affect the
+  // trigger response, and the triggered=1 transition above guarantees
+  // this runs at most once per alert.
+  const barkPromise = forwardBarkAlert(env, {
+    notifyMain: alert.notify_main !== 0,
+    splitEnabled: settings?.notify_split !== 0,
+    triggerPrice: alert.price,
+    currentPrice,
+  }).catch((e) => console.error("Bark forward failed:", e));
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(barkPromise);
+  }
 
   let telegramSent = false;
   let telegramError = null;
@@ -965,19 +1227,22 @@ async function alertTrigger(request, env) {
 }
 
 async function getSettings(env) {
+  await ensureNotifySplitColumn(env);
   const settings = await env.DB.prepare(
-    "SELECT step, telegram_enabled, alerts_enabled, updated_at FROM settings WHERE id = 1"
+    "SELECT step, telegram_enabled, alerts_enabled, notify_split, updated_at FROM settings WHERE id = 1"
   ).first();
   return json({
     step: settings?.step ?? 5,
     telegram_enabled: !!(settings?.telegram_enabled),
     alerts_enabled: settings?.alerts_enabled === 0 ? false : true,
     paused: settings?.alerts_enabled === 0,
+    notify_split: settings?.notify_split === 0 ? false : true,
     updated_at: settings?.updated_at ?? null,
   });
 }
 
 async function saveSettings(request, env) {
+  await ensureNotifySplitColumn(env);
   let body;
   try {
     body = await request.json();
@@ -1008,6 +1273,11 @@ async function saveSettings(request, env) {
     binds.push(enabled ? 1 : 0);
   }
 
+  if (body.notify_split != null) {
+    updates.push("notify_split = ?");
+    binds.push(body.notify_split ? 1 : 0);
+  }
+
   if (updates.length === 0) {
     return json({ error: "No settings to update" }, 400);
   }
@@ -1017,7 +1287,7 @@ async function saveSettings(request, env) {
     .bind(...binds)
     .run();
 
-  if (body.alerts_enabled != null || body.paused != null) {
+  if (body.alerts_enabled != null || body.paused != null || body.notify_split != null) {
     await env.DB.prepare(
       "UPDATE system_status SET config_version = config_version + 1, updated_at = datetime('now') WHERE id = 1"
     ).run();
@@ -1074,7 +1344,7 @@ async function createCommand(request, env) {
     return json({
       ok: true,
       id: existing.id,
-      expires_at: existing.expires_at,
+      expires_at: existing.expires_at ? Date.parse(existing.expires_at) / 1000 : null,
       ea_online: eaOnline,
       reused: true,
     });
@@ -1091,7 +1361,7 @@ async function createCommand(request, env) {
   return json({
     ok: true,
     id: res.meta.last_row_id,
-    expires_at: expires.toISOString(),
+    expires_at: expires.getTime() / 1000,
     ea_online: eaOnline,
   });
 }
@@ -1129,6 +1399,39 @@ async function sendTelegramAlert(env, { triggerPrice, currentPrice }) {
     };
   }
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Bark (China-reachable mirror of the Telegram alert)
+// ---------------------------------------------------------------------------
+
+async function forwardBarkAlert(env, { notifyMain, splitEnabled, triggerPrice, currentPrice }) {
+  // The device key lives in the BARK_KEY Worker secret (set by ren via
+  // `wrangler secret put BARK_KEY`). Until it exists, skip silently so
+  // the existing Telegram path is completely unaffected.
+  const key = env.BARK_KEY;
+  if (!key) return;
+
+  // Same split convention as Telegram: worsening side (notify_main)
+  // rings loud; the favourable side stays silent when split is on;
+  // with split off everything rings.
+  const level = !splitEnabled || notifyMain ? "timeSensitive" : "passive";
+  const text = `${formatNum(triggerPrice)} _ ${formatNum(currentPrice)}`;
+
+  const resp = await fetch(`https://api.day.app/${key}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      title: "GoldAlert",
+      body: text,
+      level,
+      group: "GoldAlert",
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || data.code !== 200) {
+    console.error("Bark forward rejected:", resp.status, JSON.stringify(data));
+  }
 }
 
 // ---------------------------------------------------------------------------
