@@ -259,6 +259,24 @@ async function ensureNotifySplitColumn(env) {
   notifySplitReady = true;
 }
 
+let useBarkReady = false;
+
+async function ensureUseBarkColumn(env) {
+  if (useBarkReady) return;
+  try {
+    await env.DB.prepare("SELECT use_bark FROM settings WHERE id = 1").first();
+  } catch {
+    try {
+      await env.DB.prepare(
+        "ALTER TABLE settings ADD COLUMN use_bark INTEGER NOT NULL DEFAULT 0"
+      ).run();
+    } catch {
+      /* column already exists */
+    }
+  }
+  useBarkReady = true;
+}
+
 async function ensureBasePriceColumn(env) {
   if (basePriceReady) return;
   try {
@@ -509,12 +527,13 @@ async function getStatus(env) {
   await ensureDesiredSyncColumns(env);
   await ensurePositionsColumn(env);
   await ensureCommandsTable(env);
+  await ensureUseBarkColumn(env);
   const status = await env.DB.prepare("SELECT * FROM system_status WHERE id = 1").first();
   const lastCmd = await env.DB.prepare(
     "SELECT id, type, state, created_at, expires_at, executed_at, result FROM commands ORDER BY id DESC LIMIT 1"
   ).first();
   const settings = await env.DB.prepare(
-    "SELECT step, telegram_enabled, alerts_enabled, notify_split, base_price, desired_sync_seconds, desired_sync_at FROM settings WHERE id = 1"
+    "SELECT step, telegram_enabled, alerts_enabled, notify_split, use_bark, base_price, desired_sync_seconds, desired_sync_at FROM settings WHERE id = 1"
   ).first();
   const countRow = await env.DB.prepare("SELECT COUNT(*) AS c FROM alerts").first();
   const { results } = await env.DB.prepare(
@@ -538,6 +557,7 @@ async function getStatus(env) {
     alerts_enabled: settings?.alerts_enabled === 0 ? false : true,
     paused: settings?.alerts_enabled === 0,
     notify_split: settings?.notify_split === 0 ? false : true,
+    use_bark: settings?.use_bark === 1,
     base_price: settings?.base_price ?? 0,
     config_version: status?.config_version ?? 1,
     throttle_notice_at: status?.throttle_notice_at ?? null,
@@ -1087,13 +1107,14 @@ async function eaSync(request, env) {
 async function getConfig(env) {
   await ensureUsageColumns(env);
   await ensureNotifySplitColumn(env);
+  await ensureUseBarkColumn(env);
   await ensureBasePriceColumn(env);
   await ensureAlertsNotifyColumn(env);
   await ensureDesiredSyncColumns(env);
   const status = await env.DB.prepare(
     "SELECT symbol, config_version, usage_request FROM system_status WHERE id = 1"
   ).first();
-  const settings = await env.DB.prepare("SELECT alerts_enabled, notify_split, base_price, desired_sync_seconds, desired_sync_at FROM settings WHERE id = 1").first();
+  const settings = await env.DB.prepare("SELECT alerts_enabled, notify_split, use_bark, base_price, desired_sync_seconds, desired_sync_at FROM settings WHERE id = 1").first();
   const alertsEnabled = settings?.alerts_enabled !== 0;
 
   let results = [];
@@ -1110,6 +1131,7 @@ async function getConfig(env) {
     symbol: status?.symbol || "XAUUSD",
     alerts_enabled: alertsEnabled,
     notify_split: settings?.notify_split !== 0,
+    use_bark: settings?.use_bark === 1,
     base_price: settings?.base_price ?? 0,
     alerts: results.map((a) => ({
       id: a.id,
@@ -1131,6 +1153,7 @@ async function getConfig(env) {
 
 async function alertTrigger(request, env, ctx) {
   await ensureNotifySplitColumn(env);
+  await ensureUseBarkColumn(env);
   let body;
   try {
     body = await request.json();
@@ -1166,7 +1189,7 @@ async function alertTrigger(request, env, ctx) {
     return json({ error: "Alert disabled or already triggered", skipped: true }, 200);
   }
 
-  const settings = await env.DB.prepare("SELECT telegram_enabled, notify_split FROM settings WHERE id = 1").first();
+  const settings = await env.DB.prepare("SELECT telegram_enabled, notify_split, use_bark FROM settings WHERE id = 1").first();
   const nowIso = new Date().toISOString();
 
   // Mark trigger state before sending Telegram
@@ -1185,18 +1208,22 @@ async function alertTrigger(request, env, ctx) {
     ),
   ]);
 
-  // Mirror the alert to Bark (reachable in China where Telegram is not).
-  // Fire-and-forget via waitUntil: a Bark failure must never affect the
-  // trigger response, and the triggered=1 transition above guarantees
-  // this runs at most once per alert.
-  const barkPromise = forwardBarkAlert(env, {
-    notifyMain: alert.notify_main !== 0,
-    splitEnabled: settings?.notify_split !== 0,
-    triggerPrice: alert.price,
-    currentPrice,
-  }).catch((e) => console.error("Bark forward failed:", e));
-  if (ctx && typeof ctx.waitUntil === "function") {
-    ctx.waitUntil(barkPromise);
+  // Mirror the alert to Bark only when the app-selected notification
+  // channel is Bark (use_bark); on the Telegram channel the EA's own
+  // Telegram send is the only notification. Fire-and-forget via
+  // waitUntil: a Bark failure must never affect the trigger response,
+  // and the triggered=1 transition above guarantees this runs at most
+  // once per alert.
+  if (settings?.use_bark === 1) {
+    const barkPromise = forwardBarkAlert(env, {
+      notifyMain: alert.notify_main !== 0,
+      splitEnabled: settings?.notify_split !== 0,
+      triggerPrice: alert.price,
+      currentPrice,
+    }).catch((e) => console.error("Bark forward failed:", e));
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(barkPromise);
+    }
   }
 
   let telegramSent = false;
@@ -1228,8 +1255,9 @@ async function alertTrigger(request, env, ctx) {
 
 async function getSettings(env) {
   await ensureNotifySplitColumn(env);
+  await ensureUseBarkColumn(env);
   const settings = await env.DB.prepare(
-    "SELECT step, telegram_enabled, alerts_enabled, notify_split, updated_at FROM settings WHERE id = 1"
+    "SELECT step, telegram_enabled, alerts_enabled, notify_split, use_bark, updated_at FROM settings WHERE id = 1"
   ).first();
   return json({
     step: settings?.step ?? 5,
@@ -1237,12 +1265,14 @@ async function getSettings(env) {
     alerts_enabled: settings?.alerts_enabled === 0 ? false : true,
     paused: settings?.alerts_enabled === 0,
     notify_split: settings?.notify_split === 0 ? false : true,
+    use_bark: settings?.use_bark === 1,
     updated_at: settings?.updated_at ?? null,
   });
 }
 
 async function saveSettings(request, env) {
   await ensureNotifySplitColumn(env);
+  await ensureUseBarkColumn(env);
   let body;
   try {
     body = await request.json();
@@ -1278,6 +1308,11 @@ async function saveSettings(request, env) {
     binds.push(body.notify_split ? 1 : 0);
   }
 
+  if (body.use_bark != null) {
+    updates.push("use_bark = ?");
+    binds.push(body.use_bark ? 1 : 0);
+  }
+
   if (updates.length === 0) {
     return json({ error: "No settings to update" }, 400);
   }
@@ -1287,7 +1322,7 @@ async function saveSettings(request, env) {
     .bind(...binds)
     .run();
 
-  if (body.alerts_enabled != null || body.paused != null || body.notify_split != null) {
+  if (body.alerts_enabled != null || body.paused != null || body.notify_split != null || body.use_bark != null) {
     await env.DB.prepare(
       "UPDATE system_status SET config_version = config_version + 1, updated_at = datetime('now') WHERE id = 1"
     ).run();

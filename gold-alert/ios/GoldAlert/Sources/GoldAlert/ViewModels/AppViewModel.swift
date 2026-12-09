@@ -22,6 +22,16 @@ final class AppViewModel: ObservableObject {
     @Published var authError: String?
     @Published var toast: String?
     @Published var toastIsError = false
+    /// 夜间节流提示弹窗（服务器 throttle_notice_at 驱动，
+    /// 每个节流事件只弹一次）。
+    @Published var showThrottleNotice = false
+    /// 恢复提示弹窗（服务器 restore_notice_at 驱动，每个
+    /// 恢复事件只弹一次，并盖过待弹的节流提示）。
+    @Published var showRestoreNotice = false
+    /// EA 当前实际同步间隔（服务器 status 的 sync_seconds）
+    /// 与 app 里设过的目标间隔：菜单勾选状态用。
+    @Published var eaSyncSeconds: Int?
+    @Published var eaDesiredSyncSeconds: Int?
     @Published var doneFlash = false
 
     @Published var step: Double = 5
@@ -32,6 +42,10 @@ final class AppViewModel: ObservableObject {
     /// 真值在服务器 settings 里，这里只是它的镜像（刷新时从
     /// /api/status 带回，改动经 /api/settings 写回）。
     @Published var notifySplit = true
+    /// 通知通道（ren 2026-12-10 定，二选一）：true = Bark 通道
+    /// （服务器转发 Bark、EA 不发 Telegram），false = Telegram
+    /// 通道。真值同样在服务器 settings 里，这里只是镜像。
+    @Published var useBark = false
     @Published var alertsDirty = false
     @Published var busy = false
     @Published var eaOnline = false
@@ -234,6 +248,29 @@ final class AppViewModel: ObservableObject {
             eaOnline = status.ea_online == true
             alertsPaused = status.paused == true || status.alerts_enabled == false
             if let ns = status.notify_split { notifySplit = ns }
+            if let ub = status.use_bark { useBark = ub }
+            if let ss = status.sync_seconds { eaSyncSeconds = ss }
+            eaDesiredSyncSeconds = status.desired_sync_seconds
+            // 恢复提示优先于节流提示（ren 2026-12-09 定）：刷到
+            // 更新的恢复时间戳就弹「已恢复」，并把同一轮的节流
+            // 提示一并标记已读，避免先弹节流再弹恢复。
+            if let r = status.restore_notice_at, r > 0,
+               r > UserDefaults.standard.double(forKey: "restoreNoticeShownAt") {
+                UserDefaults.standard.set(r, forKey: "restoreNoticeShownAt")
+                if let t = status.throttle_notice_at, t > 0 {
+                    let shown = UserDefaults.standard.double(forKey: "throttleNoticeShownAt")
+                    if t > shown {
+                        UserDefaults.standard.set(t, forKey: "throttleNoticeShownAt")
+                    }
+                }
+                showRestoreNotice = true
+            } else if let at = status.throttle_notice_at, at > 0,
+               at > UserDefaults.standard.double(forKey: "throttleNoticeShownAt") {
+                // 夜间节流提示：刷到的节流时间戳比本地已提示过的
+                // 更新，就弹一次窗（同一事件只弹一次）。
+                UserDefaults.standard.set(at, forKey: "throttleNoticeShownAt")
+                showThrottleNotice = true
+            }
             if let p = status.price, p > 0 { eaPrice = p }
             // 生成/保存进行中不要用服务器的旧 step 覆盖用户刚选的新间隔。
             if !busy, let s = status.step, s > 0 { step = s }
@@ -645,6 +682,48 @@ final class AppViewModel: ObservableObject {
             if notifySplit {
                 await reclassifyCore()
             }
+        } catch {
+            showToast(error.localizedDescription, error: true)
+        }
+    }
+
+    /// 切换通知通道（Telegram ⇄ Bark，二选一）：写服务器
+    /// settings，EA 下一次同步（约 3 秒）领走——Bark 通道时
+    /// EA 跳过 Telegram 发送、改由服务器在触发上报时转发
+    /// Bark；Telegram 通道时服务器不转发。与分流方式无关，
+    /// 通道内仍按分流/全部决定响或静音。
+    func setUseBark(_ bark: Bool) async {
+        guard bark != useBark else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let data = try await CloudflareClient.shared.setUseBark(
+                baseURL: baseURL,
+                token: token,
+                useBark: bark
+            )
+            useBark = data.use_bark ?? bark
+        } catch {
+            showToast(error.localizedDescription, error: true)
+        }
+    }
+
+    /// 在 app 里直接设 EA 同步间隔（ren 2026-12-09 定）：
+    /// 写服务器 settings，Mac 守护 15 分钟内落到间隔文件，
+    /// EA v1.24 起下次同步也会自己领走。触发判定走 tick、
+    /// 不受同步间隔影响，这里改的只是服务器往返频率。
+    func setEaSyncInterval(_ seconds: Int) async {
+        guard seconds != (eaDesiredSyncSeconds ?? eaSyncSeconds) else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let data = try await CloudflareClient.shared.setSyncInterval(
+                baseURL: baseURL,
+                token: token,
+                seconds: seconds
+            )
+            eaDesiredSyncSeconds = data.desired_sync_seconds ?? seconds
+            showToast("同步间隔已提交：\(seconds) 秒（稍后生效）", error: false)
         } catch {
             showToast(error.localizedDescription, error: true)
         }

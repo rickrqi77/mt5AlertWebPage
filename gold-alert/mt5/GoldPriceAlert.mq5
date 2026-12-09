@@ -7,7 +7,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Gold Alert System"
 #property link      ""
-#property version   "1.23"
+#property version   "1.26"
 #property description "XAUUSD gold price alert EA. One request sends price and alert usage, and receives saved alerts. Telegram sent by the EA. Also executes one-shot close-all commands from the watch app (close only, never opens positions)."
 
 #include <Trade/Trade.mqh>
@@ -53,11 +53,14 @@ datetime   g_lastSyncLocal  = 0;
 datetime   g_lastErrorLog   = 0;
 bool       g_filePaused     = false;
 bool       g_notifySplit    = true;    // App setting (via server): true = split bots, false = main bot for all alerts
+bool       g_useBark        = false;   // App setting (via server): true = Bark channel — skip Telegram entirely, the server mirrors triggers to Bark instead
 int        g_syncSeconds    = 0;
 long       g_lastCmdId      = 0;   // Last executed close_all command id (persisted via terminal global variables)
+double     g_lastDesiredSyncAt = 0; // Last applied app-requested sync interval timestamp (persisted via terminal global variables)
 
 int  ResolveSyncSeconds();
 bool ApplySyncInterval(const bool startup);
+void CheckDesiredSyncLight();
 void ExecuteCloseAll(const int cmdId);
 void ReportCommandResult(const int cmdId, const int closed, const int failed,
                          const double profit, const string err);
@@ -97,6 +100,9 @@ int OnInit()
    if(GlobalVariableCheck("GoldAlert.LastCmdId"))
       g_lastCmdId = (long)GlobalVariableGet("GoldAlert.LastCmdId");
 
+   if(GlobalVariableCheck("GoldAlert.LastDesiredSyncAt"))
+      g_lastDesiredSyncAt = GlobalVariableGet("GoldAlert.LastDesiredSyncAt");
+
    if(!ApplySyncInterval(true))
       return(INIT_FAILED);
 
@@ -125,7 +131,15 @@ void OnTimer()
    ApplySyncInterval(false);
    int elapsed = (int)(TimeLocal() - g_lastSyncLocal);
    if(g_lastSyncLocal != 0 && elapsed >= 0 && elapsed < g_syncSeconds)
+   {
+      // On a long interval the next full sync can be an hour
+      // away; poll just the desired interval (app setting) once
+      // per timer tick (60s) so an app-side switch lands within
+      // about a minute. Read-only request, no server state moves.
+      if(g_syncSeconds > 60)
+         CheckDesiredSyncLight();
       return;
+   }
    SyncWithServer();
 }
 
@@ -159,6 +173,19 @@ int ReadIntervalFile()
          return -1;
    }
    return ClampSyncSeconds((int)StringToInteger(line));
+}
+
+bool WriteIntervalFile(const int seconds)
+{
+   // Binary write: byte-identical to what the Mac-side scripts
+   // produce with printf (digits only, no trailing newline), so
+   // ReadIntervalFile's digit check accepts it as-is.
+   int fh = FileOpen("gold-alert-interval.txt", FILE_WRITE|FILE_BIN|FILE_ANSI|FILE_COMMON);
+   if(fh == INVALID_HANDLE)
+      return false;
+   FileWriteString(fh, IntegerToString(ClampSyncSeconds(seconds)));
+   FileClose(fh);
+   return true;
 }
 
 int ResolveSyncSeconds()
@@ -417,6 +444,8 @@ bool TriggerUsesProfitBot(const int alertId)
 
 void SendTelegram(const string text, const bool useProfitBot)
 {
+   if(g_useBark)
+      return;   // Bark channel: the trigger report still goes to the server, which mirrors it to Bark.
    if(!InpEnableTelegram)
       return;
    string botToken = useProfitBot ? InpTelegramProfitBotToken : InpTelegramBotToken;
@@ -564,6 +593,36 @@ bool PostHeartbeat(const double bid, const double ask, const double price)
 }
 
 //+------------------------------------------------------------------+
+//| Adopt an app-requested sync interval found in a server response  |
+//+------------------------------------------------------------------+
+void AdoptDesiredSync(const string resp)
+{
+   double desiredSyncAt = JsonGetDouble(resp, "desired_sync_at", 0);
+   int desiredSyncSec = JsonGetInt(resp, "desired_sync_seconds", 0);
+   if(desiredSyncAt > g_lastDesiredSyncAt && desiredSyncSec >= 3 && desiredSyncSec <= 3600)
+   {
+      g_lastDesiredSyncAt = desiredSyncAt;
+      GlobalVariableSet("GoldAlert.LastDesiredSyncAt", desiredSyncAt);
+      if(WriteIntervalFile(desiredSyncSec))
+         Print(LOG_PREFIX, "Sync interval set from app: ", desiredSyncSec, "s");
+      ApplySyncInterval(false);
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Lightweight desired-interval poll while on a long sync interval  |
+//+------------------------------------------------------------------+
+void CheckDesiredSyncLight()
+{
+   string url = NormalizeBaseUrl() + "/api/config";
+   string resp;
+   int status;
+   if(!HttpRequest("GET", url, "", resp, status))
+      return; // quiet: the next full sync will sort it out
+   AdoptDesiredSync(resp);
+}
+
+//+------------------------------------------------------------------+
 //| One request: send price + usage, receive the latest alerts       |
 //+------------------------------------------------------------------+
 bool SyncOnce(const double bid, const double ask, const double currentPrice)
@@ -626,6 +685,19 @@ bool SyncOnce(const double bid, const double ask, const double currentPrice)
    // main bot. Checked before the version early-return below, like
    // close_all_id, so a mode-only change is picked up at once.
    g_notifySplit = JsonGetBool(resp, "notify_split", true);
+
+   // Notification channel (app setting, flat field like
+   // notify_split, also checked before the version early-return):
+   // true = Bark channel — SendTelegram becomes a no-op and the
+   // server forwards the trigger report to Bark instead; false =
+   // Telegram channel as before.
+   g_useBark = JsonGetBool(resp, "use_bark", false);
+
+   // Desired sync interval (app setting, rides this sync response
+   // as flat fields like notify_split; checked before the version
+   // early-return below). The Mac watcher also applies these from
+   // the file side, so the two paths are idempotent.
+   AdoptDesiredSync(resp);
 
    if(version == g_configVersion && g_alertCount >= 0 && g_configVersion >= 0)
       return true;

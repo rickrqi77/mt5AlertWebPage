@@ -401,37 +401,54 @@ struct MainView: View {
         .presentationDetents([.medium, .large])
     }
 
+    /// EA 同步间隔菜单行的当前值文本（目标值优先，未知显示 --）。
+    private var eaSyncIntervalLabel: String {
+        switch model.eaDesiredSyncSeconds ?? model.eaSyncSeconds {
+        case 3:
+            return "3 秒"
+        case 3600:
+            return "3600 秒（省电）"
+        default:
+            return "--"
+        }
+    }
+
     private var header: some View {
         HStack {
-            // 点左上「提醒事项」弹出菜单：切换最终价的计算模式（日元/美元），
-            // 以及实时价格来源（EA 推送价 / Swiss 报价），还有暂停/恢复提醒。两项设定都会记住，
-            // 下次打开画面默认沿用。
+            // 点左上「提醒事项」弹出菜单（ren 2026-12-09 简化定版）：
+            // 模式、实时来源、EA 同步间隔、通知通道各只占一行，行上
+            // 显示当前值，点一下就切到另一个；外加暂停/恢复提醒。
+            // 设定都会记住，下次打开画面默认沿用。
             Menu {
-                Section("最终价模式") {
-                    ForEach(LiquidationMode.allCases) { mode in
-                        Button {
-                            Task { await liquidation.switchMode(mode) }
-                        } label: {
-                            if mode == liquidation.mode {
-                                Label(mode.rawValue, systemImage: "checkmark")
-                            } else {
-                                Text(mode.rawValue)
-                            }
-                        }
-                    }
+                Button {
+                    let next: LiquidationMode = liquidation.mode == .jpy ? .usd : .jpy
+                    Task { await liquidation.switchMode(next) }
+                } label: {
+                    Label("模式：\(liquidation.mode == .jpy ? "日元" : "美元")", systemImage: "arrow.left.arrow.right")
                 }
-                Section("实时价格来源") {
-                    ForEach(PriceSource.allCases) { source in
-                        Button {
-                            model.setPriceSource(source)
-                        } label: {
-                            if source == model.priceSource {
-                                Label(source.rawValue, systemImage: "checkmark")
-                            } else {
-                                Text(source.rawValue)
-                            }
-                        }
-                    }
+                Button {
+                    model.setPriceSource(model.priceSource == .ea ? .swiss : .ea)
+                } label: {
+                    Label("实时来源：\(model.priceSource.rawValue)", systemImage: "arrow.left.arrow.right")
+                }
+                // EA 同步间隔：点一下在 3 秒与 3600 秒（省电）之间
+                // 切换；显示跟目标值走（没设过时跟 EA 上报的实际
+                // 值），未知时点按先设回 3 秒。与底部价格「间隔
+                // 设定」（网格步长）是两回事。
+                Button {
+                    let cur = model.eaDesiredSyncSeconds ?? model.eaSyncSeconds
+                    Task { await model.setEaSyncInterval(cur == 3 ? 3600 : 3) }
+                } label: {
+                    Label("间隔：\(eaSyncIntervalLabel)", systemImage: "arrow.left.arrow.right")
+                }
+                // 通知通道（ren 2026-12-10 定，二选一）：点一下在
+                // Telegram 与 Bark 之间切换。Bark 通道时 EA 不发
+                // Telegram、服务器在触发时转发 Bark（国内可用）；
+                // 分流/全部的方式在两个通道里都照常生效。
+                Button {
+                    Task { await model.setUseBark(!model.useBark) }
+                } label: {
+                    Label("通知通道：\(model.useBark ? "Bark" : "Telegram")", systemImage: "arrow.left.arrow.right")
                 }
                 // 通知方式已按 ren 2026-12-07 要求从菜单删除：
                 // 改为双击「提醒价格」标题行右侧空白区统一切换
@@ -459,7 +476,7 @@ struct MainView: View {
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityHint("点按切换最终价计算模式（日元/美元）与实时价格来源（EA/Swiss）")
+            .accessibilityHint("点按打开菜单，可切换模式、实时来源、同步间隔与通知通道")
 
             Spacer()
             // 右上角不放「退出」按钮（ren 21:54 要求去掉）；退出登录逻辑本身保留，

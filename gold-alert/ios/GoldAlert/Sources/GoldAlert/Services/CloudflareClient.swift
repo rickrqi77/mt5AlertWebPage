@@ -74,6 +74,21 @@ actor CloudflareClient {
         try await post("/api/settings", baseURL: baseURL, token: token, json: ["notify_split": split])
     }
 
+    /// 通知通道开关（ren 2026-12-10 定，二选一）：true = Bark
+    /// （触发时服务器转发 Bark、EA 跳过 Telegram），false =
+    /// Telegram（EA 直发、服务器不转发）。存服务器 settings，
+    /// EA 同步时领走执行，服务器转发时也按它决定。
+    func setUseBark(baseURL: String, token: String, useBark: Bool) async throws -> SettingsPayload {
+        try await post("/api/settings", baseURL: baseURL, token: token, json: ["use_bark": useBark])
+    }
+
+    /// EA 同步间隔（ren 2026-12-09 定）：把想要的间隔秒数写到
+    /// 服务器 settings，Mac 守护会在 15 分钟内写进 EA 的间隔
+    /// 文件，EA v1.24 起也会在下次同步的响应里自己领走。
+    func setSyncInterval(baseURL: String, token: String, seconds: Int) async throws -> SyncIntervalResponse {
+        try await post("/api/sync-interval", baseURL: baseURL, token: token, json: ["seconds": seconds])
+    }
+
     /// 下发一键全平指令：服务器存一条一次性指令（30 秒过期），
     /// EA 在下一次 3 秒同步的响应里领走并执行，结果经 /api/status 的
     /// last_command 回报。

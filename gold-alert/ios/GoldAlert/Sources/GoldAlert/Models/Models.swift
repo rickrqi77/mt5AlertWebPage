@@ -54,9 +54,26 @@ struct StatusPayload: Decodable, Sendable {
     /// 通知方式：true = 分流（亏损走主机器人、盈利走无声的新机器人），
     /// false = 全部走主机器人（ren 2026-12-02 定，app 里可切换）。
     var notify_split: Bool?
+    /// 通知通道：true = Bark（服务器转发、EA 不发 Telegram），
+    /// false = Telegram（EA 直发、服务器不转发 Bark）。
+    /// 二选一（ren 2026-12-10 定，app 菜单里可切换）。
+    var use_bark: Bool?
     var sync_seconds: Int?
     var alerts: [AlertDTO]?
     var config_version: Int?
+    /// 夜间节流事件时间戳（epoch 秒）：Mac 守护凌晨静默
+    /// 55 分钟把 EA 切到 3600 秒时由服务器记录，app 据此
+    /// 弹一次提示（ren 2026-12-08 定）。必须是数字——文本
+    /// 会让整份 status 解码失败（2026-12-07 教训）。
+    var throttle_notice_at: Double?
+    /// 恢复提示时间戳（epoch 秒）：间隔从 3600 切回 3 时
+    /// 服务器记录，app 弹一次「已恢复」并盖过待弹的节流
+    /// 提示（ren 2026-12-09 定）。同样必须是数字。
+    var restore_notice_at: Double?
+    /// app 里设过的 EA 同步间隔与设定时刻（服务器 settings）：
+    /// 菜单勾选状态用。
+    var desired_sync_seconds: Int?
+    var desired_sync_at: Double?
     var positions_count: Int?
     var last_command: LastCommand?
 }
@@ -118,6 +135,7 @@ struct SettingsPayload: Decodable, Sendable {
     var alerts_enabled: Bool?
     var paused: Bool?
     var notify_split: Bool?
+    var use_bark: Bool?
 }
 
 struct SaveAlertsResponse: Decodable, Sendable {
@@ -137,6 +155,12 @@ struct PauseResponse: Decodable, Sendable {
     var paused: Bool?
     var message: String?
     var error: String?
+}
+
+struct SyncIntervalResponse: Decodable, Sendable {
+    var ok: Bool?
+    var desired_sync_seconds: Int?
+    var desired_sync_at: Double?
 }
 
 /// Accepts JSON booleans or 0/1 integers from D1.
