@@ -451,7 +451,7 @@ struct MainView: View {
                     Label("通知通道：\(model.useBark ? "Bark" : "Telegram")", systemImage: "arrow.left.arrow.right")
                 }
                 // 通知方式已按 ren 2026-12-07 要求从菜单删除：
-                // 改为双击「提醒价格」标题行右侧空白区统一切换
+                // 改为在「提醒价格」标题行右侧空白区滑动统一切换
                 // （全部通知 ⇄ 分流通知），见 alertsPanel。
                 // 暂停/恢复提醒：原画面右上按钮移到这里（ren 2026-10-28）。
                 Section {
@@ -648,18 +648,25 @@ struct MainView: View {
                         .font(.caption)
                         .foregroundStyle(.primary)
                 }
-                // 标题行右侧空白区（ren 2026-12-07 定）：双击统一
-                // 切换通知方式（全部通知 ⇄ 分流通知，走
-                // setNotifySplit 既有逻辑：写服务器、切到分流时
-                // 按现价重算主/副并整表写回，按钮颜色随之变——
-                // 颜色就是当前方式的指示，原「通知方式」菜单已删）。
-                // 单击无动作。透明色块充当弹性空白＋双击热区。
+                // 标题行右侧空白区（ren 2026-12-07 定入口、2026-12-10
+                // 改手势）：左右滑动统一切换通知方式（全部通知 ⇄
+                // 分流通知，走 setNotifySplit 既有逻辑：写服务器、
+                // 切到分流时按现价重算主/副并整表写回，按钮颜色随
+                // 之变——颜色就是当前方式的指示，原「通知方式」菜单
+                // 已删）。原双击切换就此废除；单击、竖直滑动无动作。
+                // 透明色块充当弹性空白＋滑动热区。
                 Color.clear
                     .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28)
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 2) {
-                        Task { await model.setNotifySplit(!model.notifySplit) }
-                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 24)
+                            .onEnded { value in
+                                let dx = value.translation.width
+                                let dy = value.translation.height
+                                guard abs(dx) >= 24, abs(dx) > abs(dy) * 1.5 else { return }
+                                Task { await model.setNotifySplit(!model.notifySplit) }
+                            }
+                    )
             }
 
             if model.alerts.isEmpty {
